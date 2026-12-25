@@ -1,8 +1,6 @@
-# Cutefish Compositor
+# Mori Compositor
 
-The Cutefish Wayland compositor, with window management, the desktop shell,
-the lock screen and Xwayland in one process. Its Wayland server and window
-management are designed after Chromium's Exo and Ash.
+The Mori Wayland compositor: window management, the desktop shell, the lock screen and Xwayland in one process, with its server and window management designed after Chromium's Exo and Ash. It is what you see when the session starts - the menu bar, the Dock, the launcher, the wallpaper, the agent-consent prompt - and it is the component Mori is most defined by.
 
 <img src="screenshots/desktop.jpg" alt="Cutefish desktop" width="1080">
 
@@ -43,3 +41,25 @@ its notice in [LICENSE.chromium](LICENSE.chromium), code from sommelier
 in [LICENSE.sommelier](LICENSE.sommelier), and
 `src/input/pointer_acceleration.cpp` is under the APSL 2.0
 ([LICENSE.apsl](LICENSE.apsl)).
+
+## Part of Mori OS
+
+Mori OS is a personal Linux distribution for people at home on a Mac. Its desktop
+is derived from the [Cutefish](https://github.com/cutefishos) desktop, and this
+repository is Mori's copy of
+[`cutefishos/cutefish-compositor`](https://github.com/cutefishos/cutefish-compositor).
+
+**Naming.** The Wayland interfaces it exports keep their upstream names (`cutefish_computer_control_v1`, and the `cutefish_*` shell extensions): an interface name is a wire contract, and the applications built against it are upstream's and Mori's alike.
+
+**Provenance.** No commit was rewritten and no licence header was changed during
+the migration, so `git log` and `git blame` in this repository still name the
+original authors. The licence terms of each component and the record of what Mori
+is built on live in
+[`mori-os`](https://github.com/Morii-OS/mori-os) — see
+[docs/architecture.md](https://github.com/Morii-OS/mori-os/blob/main/docs/architecture.md)
+for how the pieces fit.
+
+**Build.** This repository is compiled and tested by Mori's own continuous
+integration, the reusable workflows in
+[`Morii-OS/.github`](https://github.com/Morii-OS/.github), against Mori sources on
+every push and pull request.
