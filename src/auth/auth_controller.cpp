@@ -201,7 +201,13 @@ void AuthController::selectSessionFor(const std::string &userName)
         return;
     const std::string remembered = userName.empty() ? std::string() : lastLoginSession(userName);
     int index = -1;
-    for (const std::string &id : {remembered, std::string("cutefish-wayland")}) {
+    // What to preselect when nobody has a remembered choice: Mori's own session first,
+    // then the name it went under before the rename, since which of the two
+    // /usr/share/wayland-sessions holds depends on which mori-core is installed. The loop
+    // already takes the first id that is actually present and falls back to the first
+    // session otherwise, so an absent Mori session degrades to the alias rather than to
+    // index 0 - whichever desktop file happened to sort first.
+    for (const std::string &id : {remembered, std::string("mori-wayland"), std::string("cutefish-wayland")}) {
         for (int i = 0; index < 0 && !id.empty() && i < int(m_sessions.size()); ++i) {
             if (m_sessions[size_t(i)].id == id)
                 index = i;
