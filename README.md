@@ -57,6 +57,9 @@ existing clients; see [Naming](#naming-and-provenance).
 
 ## Development status
 
+**Status:** buildable and tested source, not a released product. No Mori release,
+package or installer image of it exists yet, so the only way to run it is to build it.
+
 The compositor builds and its test suite runs in Mori's continuous integration on
 every push and pull request, using the reusable recipe in
 [`Morii-OS/.github`](https://github.com/Morii-OS/.github). The repository has no
