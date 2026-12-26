@@ -2,7 +2,7 @@
 
 The Mori Wayland compositor: window management, the desktop shell, the lock screen and Xwayland in one process, with its server and window management designed after Chromium's Exo and Ash. It is what you see when the session starts - the menu bar, the Dock, the launcher, the wallpaper, the agent-consent prompt - and it is the component Mori is most defined by.
 
-<img src="screenshots/desktop.jpg" alt="Cutefish desktop" width="1080">
+<img src="screenshots/desktop.jpg" alt="The Mori OS desktop" width="1080">
 
 ## Dependencies
 

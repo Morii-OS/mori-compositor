@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 project(cutefish-compositor
     VERSION 1.0
-    DESCRIPTION "Cutefish Wayland compositor and window manager"
+    DESCRIPTION "Mori OS Wayland compositor and window manager"
     LANGUAGES C CXX
 )
 
@@ -877,7 +877,7 @@ if(EXISTS "/etc/pam.d/system-auth" AND NOT EXISTS "/etc/pam.d/common-auth")
     set(_cutefish_pam_default "${CMAKE_CURRENT_SOURCE_DIR}/data/cutefish-auth-fedora")
 endif()
 set(CUTEFISH_PAM_CONFIG "${_cutefish_pam_default}" CACHE FILEPATH
-    "PAM service file for Cutefish lock-screen authentication")
+    "PAM service file for the Mori OS lock screen")
 install(FILES "${CUTEFISH_PAM_CONFIG}"
         DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/pam.d RENAME cutefish-auth)
 # The fingerprint half runs beside cutefish-auth; it carries pam_fprintd alone.
@@ -888,7 +888,7 @@ if(EXISTS "/etc/pam.d/system-auth" AND NOT EXISTS "/etc/pam.d/common-auth")
         "${CMAKE_CURRENT_SOURCE_DIR}/data/cutefish-auth-fingerprint-fedora")
 endif()
 set(CUTEFISH_PAM_FINGERPRINT_CONFIG "${_cutefish_pam_fingerprint_default}" CACHE FILEPATH
-    "PAM service file for Cutefish fingerprint unlock")
+    "PAM service file for Mori OS fingerprint unlock")
 install(FILES "${CUTEFISH_PAM_FINGERPRINT_CONFIG}"
         DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/pam.d RENAME cutefish-auth-fingerprint)
 add_library(cutefish-auth STATIC
