@@ -125,7 +125,11 @@ bool NotificationServer::registerService()
             dbus::ArgumentNames{{}, {"capabilities"}});
     object->addMethod(
             "GetServerInformation",
-            [] { return std::tuple<std::string, std::string, std::string, std::string>("Cutefish", "CutefishOS", "1.0", "1.2"); },
+            // The freedesktop notification server's identity, which a sending application
+            // reads to decide which quirks to apply. name and vendor are Mori's; the two
+            // versions stay - 1.0 is this server's own release and 1.2 is the specification
+            // it implements, and neither is a brand.
+            [] { return std::tuple<std::string, std::string, std::string, std::string>("Mori", "Mori OS", "1.0", "1.2"); },
             dbus::ArgumentNames{{}, {"name", "vendor", "version", "spec_version"}});
     object->addSignal("ActionInvoked", "us");
     object->addSignal("NotificationClosed", "uu");
