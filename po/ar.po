@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: cutefish-compositor\n"
-"Report-Msgid-Bugs-To: https://github.com/cutefishos/cutefish-compositor/issues\n"
+"Report-Msgid-Bugs-To: https://github.com/Morii-OS/mori-compositor/issues\n"
 "POT-Creation-Date: 2026-11-18 12:59+0800\n"
 "PO-Revision-Date: 2026-12-06 18:15+0200\n"
 "Last-Translator: Ayman Salem <slayerbuggy9@gmail.com>\n"

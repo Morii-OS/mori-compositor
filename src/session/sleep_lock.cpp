@@ -86,7 +86,7 @@ void SleepLock::inhibit()
                 if (!m_sleeping)
                     m_inhibitor = reply.value<base::dbus::UnixFd>().value_or(base::dbus::UnixFd());
             },
-            std::string("sleep"), std::string("Cutefish"),
+            std::string("sleep"), std::string("Mori OS"),
             std::string(m_locks ? "Lock the screen before sleeping"
                                 : "Prepare the display before sleeping"), std::string("delay"));
 }

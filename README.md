@@ -2,7 +2,8 @@
 
 The Mori Wayland compositor: window management, the desktop shell, the lock screen and Xwayland in one process, with its server and window management designed after Chromium's Exo and Ash. It is what you see when the session starts - the menu bar, the Dock, the launcher, the wallpaper, the agent-consent prompt - and it is the component Mori is most defined by.
 
-<img src="screenshots/desktop.jpg" alt="Cutefish desktop" width="1080">
+No screenshot yet. `desktop.jpg` came with the repository from the upstream project, and the desktop in it is Cutefish's own - the wallpaper, the menu bar with the Cutefish logo, the Dock. It is kept as an engineering reference, not as a picture of Mori OS.
+Mori's own captures come once the Mori session boots - see [screenshots/README.md](screenshots/README.md).
 
 ## Dependencies
 
@@ -63,3 +64,7 @@ for how the pieces fit.
 integration, the reusable workflows in
 [`Morii-OS/.github`](https://github.com/Morii-OS/.github), against Mori sources on
 every push and pull request.
+
+**Status.** Mori CI builds it and runs its 183 tests on every push and pull request. Mori publishes no download yet - no APT repository, no signing key of its own, no ISO to install from - so the way to use it is to build it from source.
+
+**Contributing.** [How to send a change](https://github.com/Morii-OS/.github/blob/main/CONTRIBUTING.md) - [build guide](https://github.com/Morii-OS/mori-os/blob/main/docs/building.md) - [where to ask](https://github.com/Morii-OS/.github/blob/main/SUPPORT.md)
