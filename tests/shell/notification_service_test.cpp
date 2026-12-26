@@ -124,8 +124,11 @@ TEST_F(NotificationServiceTest, AnswersTheSpecsQuestions)
 
     std::string name, vendor, version, spec;
     ASSERT_TRUE(client.call(kService, kPath, kService, "GetServerInformation").read(name, vendor, version, spec));
-    EXPECT_EQ(name, "Cutefish");
-    EXPECT_EQ(vendor, "CutefishOS");
+    // The name and vendor are what the server says about the system it runs on, so they
+    // are Mori's, not the project this compositor came from. The two numbers are not
+    // brands: one is this server's release, the other is the specification it implements.
+    EXPECT_EQ(name, "Mori");
+    EXPECT_EQ(vendor, "Mori OS");
     EXPECT_EQ(version, "1.0");
     EXPECT_EQ(spec, "1.2");
 
