@@ -694,6 +694,22 @@ TEST_F(DockTest, AFileFromBeforeTheBackgroundSizeKeepsItsDock)
     // and from then on the two are moved apart
     dock->settings().setIconSize(110);
     EXPECT_EQ(legacy.thickness(), dock->settings().backgroundSize());
+
+    // An icon size the control cannot name drew a container larger than the control's own
+    // ceiling. Such a file keeps the dock it had: the ceiling belongs to the icons, so the
+    // stored number is read back whole instead of the container being cut down around them.
+    const int oversized = 200;
+    start("[Dock]\nPinned=files\nIconSize=" + std::to_string(oversized) + "\n");
+    shell::waitForFileThread();
+    const shell::DockMetrics huge = shell::DockMetrics::forIconSize(oversized);
+    EXPECT_GT(huge.thickness(), shell::DockSettings::kLargestBackgroundSize);
+    EXPECT_EQ(huge.thickness(), dock->settings().backgroundSize());
+    EXPECT_EQ(huge.thickness(), base::Settings(directory.filePath("shell.conf")).intValue("Dock/BackgroundSize", -1));
+    const shell::DockMetrics drawn = shell::DockMetrics::forSizes(oversized, dock->settings().backgroundSize());
+    EXPECT_EQ(huge.thickness(), drawn.thickness());
+    EXPECT_EQ(huge.edgePadding, drawn.edgePadding);
+    EXPECT_EQ(huge.outerPadding, drawn.outerPadding);
+    EXPECT_EQ(huge.lengthPadding, drawn.lengthPadding);
 }
 
 // The container has a range of its own, and a floor that belongs to the drawing rather
@@ -720,6 +736,8 @@ TEST_F(DockTest, TheBackgroundSizeHasARangeAndAFloorThatDoesNotClip)
     EXPECT_EQ(shell::DockMetrics::kLargestIconSize, metrics.iconSize);
     EXPECT_EQ(shell::DockMetrics::minimumBackgroundSize(shell::DockMetrics::kLargestIconSize), metrics.thickness());
     EXPECT_GE(metrics.thickness(), shell::DockMetrics::minimumBackgroundSize(metrics.iconSize));
+    // The write is debounced, so the loop has to run before the file holds it.
+    test::runFor(std::chrono::milliseconds(400));
     shell::waitForFileThread();
     EXPECT_EQ(shell::DockSettings::kSmallestBackgroundSize,
               base::Settings(directory.filePath("shell.conf")).intValue("Dock/BackgroundSize", -1));
@@ -792,7 +810,7 @@ TEST(DockMetricsTest, BackgroundSizesLeaveTheIconsWhereTheIconSizePutThem)
     const int iconSize = 64;
     const shell::DockMetrics first = shell::DockMetrics::forIconSize(iconSize);
     for (int background = shell::DockMetrics::kSmallestBackgroundSize;
-         background <= shell::DockMetrics::kLargestBackgroundSize; ++background) {
+         background <= shell::DockSettings::kLargestBackgroundSize; ++background) {
         const shell::DockMetrics metrics = shell::DockMetrics::forSizes(iconSize, background);
         EXPECT_EQ(iconSize, metrics.iconSize) << "background " << background;
         EXPECT_EQ(first.iconGap, metrics.iconGap) << "background " << background;
@@ -800,7 +818,11 @@ TEST(DockMetricsTest, BackgroundSizesLeaveTheIconsWhereTheIconSizePutThem)
         EXPECT_EQ(first.dotSize, metrics.dotSize) << "background " << background;
         EXPECT_EQ(first.dotGap, metrics.dotGap) << "background " << background;
         EXPECT_EQ(first.bounceHeight(), metrics.bounceHeight()) << "background " << background;
-        EXPECT_EQ(background, metrics.thickness()) << "background " << background;
+        // A background thinner than the row is drawn at the row's own floor, so that the
+        // icons and their dots keep their pixels instead of being clipped. Everything at
+        // or above the floor is drawn at exactly the number that was set.
+        const int drawn = std::max(background, shell::DockMetrics::minimumBackgroundSize(iconSize));
+        EXPECT_EQ(drawn, metrics.thickness()) << "background " << background;
         EXPECT_LE(shell::DockMetrics::kMinimumBackgroundPadding, metrics.edgePadding)
                 << "background " << background;
         EXPECT_LE(shell::DockMetrics::kMinimumBackgroundPadding, metrics.outerPadding)
