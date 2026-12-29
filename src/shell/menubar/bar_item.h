@@ -165,28 +165,6 @@ private:
     int m_weight = MenuBarMetrics::kRegularWeight;
 };
 
-// The Mori Bloom at the bar's leading edge, and nothing else: no plate, no
-// click, no menu. A view that accepts no pointer, so the bar's own row answers
-// a click made on it, which is what a mark should do.
-class BarBrand : public ui::View
-{
-public:
-    explicit BarBrand(BarContext *bar);
-
-    double preferredWidth() const { return MenuBarMetrics::brandCellWidth(); }
-    // The Bloom file being drawn, empty until the bar's ground is known.
-    const std::string &source() const { return m_source; }
-    void updateLook();
-
-protected:
-    void layout() override;
-
-private:
-    BarContext *m_bar;
-    BarIcon *m_icon = nullptr;
-    std::string m_source;
-};
-
 } // namespace cutefish::shell
 
 #endif // CUTEFISH_SHELL_MENUBAR_BAR_ITEM_H_

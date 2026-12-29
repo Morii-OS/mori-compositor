@@ -8,6 +8,7 @@
 #include <ctime>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "base/geometry.h"
@@ -20,6 +21,10 @@ class Animation;
 class ColumnLayout;
 class Window;
 } // namespace cutefish::ui
+
+namespace cutefish::shell {
+class BarIcon;
+} // namespace cutefish::shell
 
 namespace cutefish::auth {
 
@@ -50,6 +55,15 @@ public:
     }
     void setKeyboardFocused(bool focused);
     void focusPassword();
+
+    // Which way up the screen's contents are, decided from the wallpaper behind
+    // them by AuthUi::judgeBackdrop - the same call the status strip's icons get.
+    // It decides the Mori Bloom's ink, and nothing else: the plates and the text
+    // carry their own ground.
+    void setLightContents(bool light);
+    bool lightContents() const { return m_lightContents; }
+    // The branding file the Bloom is drawn from, empty when nothing is installed.
+    const std::string &markSource() const { return m_markSource; }
     // Brings out the password field the reader's prompt holds back; any key
     // asks for it.
     void revealPassword();
@@ -69,6 +83,7 @@ protected:
     void childrenLaidOut() override;
 
 private:
+    void updateMarkSource();
     void retranslate();
     void updateFingerprint();
     void closeMenus(ui::PointF position);
@@ -92,6 +107,9 @@ private:
     PasswordField *m_password = nullptr;
     HintLabel *m_fingerprint = nullptr;
     bool m_passwordRevealed = false;
+    shell::BarIcon *m_mark = nullptr;
+    std::string m_markSource;
+    bool m_lightContents = false;
     UnlockPrompt *m_unlock = nullptr;
     ErrorLabel *m_error = nullptr;
     ChoiceMenu *m_sessions = nullptr;

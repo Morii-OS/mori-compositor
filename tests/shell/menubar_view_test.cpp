@@ -248,70 +248,6 @@ TEST_F(MenuBarViewTest, ItemsAbutTheEdgeAndEachOther)
     EXPECT_EQ(bar->menuBar().battery().isAvailable(), bar->batteryIcon()->isVisible());
 }
 
-TEST_F(MenuBarViewTest, TheMoriBloomOpensTheBar)
-{
-    ui::View *root = bar->brand()->parent();
-    ASSERT_NE(nullptr, root);
-    ASSERT_FALSE(root->children().empty());
-    // Leading edge of the bar, before the application's menus and before every
-    // status item.
-    EXPECT_EQ(bar->brand(), root->children().front().get());
-    EXPECT_EQ("brand", bar->brand()->name());
-
-    const ui::RectF cell = onScreen(bar->brand());
-    EXPECT_DOUBLE_EQ(0, cell.x);
-    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::brandCellWidth(), cell.width);
-    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kHeight, cell.height);
-    // 16 px of mark, one edge margin from the window's edge, centred in the band,
-    // and nothing beside it: no label, so no text.
-    ASSERT_EQ(1u, bar->brand()->children().size());
-    const ui::RectF mark = onScreen(bar->brand()->children().front().get());
-    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kEdgeMargin, mark.x);
-    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, mark.width);
-    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, mark.height);
-    EXPECT_DOUBLE_EQ((shell::MenuBarMetrics::kHeight - shell::MenuBarMetrics::kBrandIconSize) / 2, mark.y);
-    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, shell::MenuBarMetrics::kIconSize);
-
-    // A mark and not a control: it takes no pointer, lights no plate, and opens
-    // nothing, so the bar's identity never pretends to be a button.
-    EXPECT_FALSE(bar->brand()->acceptsPointer());
-    FakePanels panels;
-    bar->addPanels(&panels);
-    click(cell.x + cell.width / 2, 16);
-    EXPECT_TRUE(panels.opened.empty());
-    EXPECT_FALSE(bar->panelOpen());
-    bar->removePanels(&panels);
-}
-
-TEST_F(MenuBarViewTest, TheBloomIsMorisOwnMarkAndFollowsTheGround)
-{
-    const std::string light = shell::shellDataFile("menubar/light/mori-bloom-symbolic-light.svg");
-    const std::string dark = shell::shellDataFile("menubar/dark/mori-bloom-symbolic-dark.svg");
-    EXPECT_FALSE(light.empty());
-    EXPECT_FALSE(dark.empty());
-    EXPECT_NE(light, dark);
-    // The bar is over a light ground here, so it draws the mark inked for one.
-    ASSERT_FALSE(bar->lightContents());
-    EXPECT_EQ(light, bar->brand()->source());
-    bar->backdrop().setColor(ui::Color::rgb(0x101820));
-    ASSERT_TRUE(bar->lightContents());
-    EXPECT_EQ(dark, bar->brand()->source());
-    bar->backdrop().setUnavailable();
-
-    // One mark, two inks: the two files are identical but for their ink, so the
-    // menu bar cannot drift away from the Bloom every other surface shows.
-    const auto withoutInk = [](const std::string &file) {
-        std::ifstream in(file);
-        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        for (const std::string ink : {std::string("#16211F"), std::string("#FFFFFF")}) {
-            for (size_t at = text.find(ink); at != std::string::npos; at = text.find(ink, at))
-                text.replace(at, ink.size(), "INK");
-        }
-        return text;
-    };
-    EXPECT_EQ(withoutInk(light), withoutInk(dark));
-}
-
 TEST_F(MenuBarViewTest, APlateAnswersThePointerAndOnlyAnOpenItemIsLitFully)
 {
     using Plate = shell::BarItem::Plate;
@@ -366,10 +302,10 @@ TEST_F(MenuBarViewTest, TheBarKeepsItsMeasureAtEverySizeItSpans)
         ASSERT_NE(nullptr, output) << where;
         EXPECT_EQ(shell::MenuBarMetrics::kHeight, shell->workArea(*output).y()) << where;
 
-        // The cells: the mark at one edge, the clock at the other.
-        const ui::RectF brand = onScreen(bar->brand());
+        // The cells: the clock at one edge. The Bloom at the other belongs to the
+        // app menus component, which this suite runs without, and is measured in
+        // app_menus_test.cpp.
         const ui::RectF clock = onScreen(bar->clock());
-        EXPECT_DOUBLE_EQ(0, brand.x) << where;
         EXPECT_NEAR(double(bounds.right()), clock.x + clock.width, 1) << where;
         EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kHeight, clock.height) << where;
 
@@ -400,7 +336,9 @@ TEST_F(MenuBarViewTest, AnUnchangedClockDrawsNoFrame)
     bar->updateClock();
     frame();
     EXPECT_EQ(rendered, statistics.rendered);
-    // Over the Bloom, which is a mark and not an item: it lights for nothing.
+    // Over the empty menu slot at the bar's left, where no item is: a bare move
+    // lights nothing and repaints nothing. The Bloom that lives there now is a real
+    // item, and app_menus_test.cpp is where it is measured.
     move(shell::MenuBarMetrics::kEdgeMargin + 4, 16);
     EXPECT_EQ(rendered, statistics.rendered);
 
@@ -959,7 +897,11 @@ TEST(MenuBarMetricsTest, TheBarsNumbersAreOneSystem)
     EXPECT_DOUBLE_EQ(3, M::trailingInset());
     EXPECT_DOUBLE_EQ(M::leadingInset() + (M::markCellWidth() - M::trailingInset() * 2 - M::kIconSize) / 2,
                      18);
-    EXPECT_DOUBLE_EQ(46, M::userCellWidth());
+    // The Bloom is an ordinary mark cell, not an end cell: equal insets about its
+    // ink, so it comes to the same 40 every other single mark in the bar takes and
+    // its ink lands one edge margin from the window's edge rather than 18.
+    EXPECT_DOUBLE_EQ(40, M::brandCellWidth());
+    EXPECT_DOUBLE_EQ(M::kEdgeMargin, (M::brandCellWidth() - M::kBrandIconSize) / 2);
     EXPECT_DOUBLE_EQ(30, M::clockCellWidth(0));
     EXPECT_DOUBLE_EQ(22, M::batteryIconWidth());
 

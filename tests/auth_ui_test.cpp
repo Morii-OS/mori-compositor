@@ -8,6 +8,7 @@
 #include "auth/auth_ui.h"
 #include "auth/auth_view.h"
 #include "auth/login_sessions.h"
+#include "brand_directory.h"
 #include "compositor/compositor.h"
 #include "core/main_loop.h"
 #include "core/preferences.h"
@@ -942,6 +943,41 @@ TEST(AuthUiTest, OutputChangesReuseOneOffscreenWindow)
     ui.refresh();
     EXPECT_TRUE(!ui.renderImage().isNull());
     EXPECT_EQ(ui.window(), window);
+}
+
+TEST(AuthUiTest, TheScreenCarriesTheMoriBloomInTheRoomItLeaves)
+{
+    testsupport::ScopedBrandDirectory brand;
+    scene::Node root;
+    session::SecureContainer secure(&root);
+    session::SessionController controller(&secure);
+    controller.setOutputs({{"one", base::Rect(0, 0, 900, 700)}});
+    FakeBackend backend;
+    auth::AuthUi ui(&controller, nullptr, &backend);
+    ui.refresh();
+    auth::AuthScreen *screen = ui.screen();
+    ASSERT_TRUE(screen);
+    ui::View *mark = findView(screen, "mori-bloom");
+    ASSERT_TRUE(mark);
+    ui.window()->updateLayout();
+
+    // The size and the centring the identity sheet gives this surface, in the band
+    // between the clock and the pod rather than over either of them.
+    EXPECT_TRUE(mark->isVisible());
+    const base::RectF rect = panelRect(mark);
+    EXPECT_DOUBLE_EQ(128, rect.width());
+    EXPECT_DOUBLE_EQ(128, rect.height());
+    EXPECT_NEAR((900 - 128) / 2.0, rect.x(), 0.5);
+    const base::RectF time = panelRect(findView(screen, "time"));
+    EXPECT_GE(rect.y(), time.bottom());
+    EXPECT_LE(rect.bottom(), panelRect(findView(screen, "user")).y());
+
+    // Symbolic rather than tone, and the ink the ground behind it asks for. Nothing
+    // here picks a colour: the file is the one mori-toolkit ships for that ground.
+    screen->setLightContents(false);
+    EXPECT_EQ(brand.dirName() + "/mori-bloom-symbolic-light.svg", screen->markSource());
+    screen->setLightContents(true);
+    EXPECT_EQ(brand.dirName() + "/mori-bloom-symbolic-dark.svg", screen->markSource());
 }
 
 TEST(AuthUiTest, PanelTextureFollowsTheImageSize)

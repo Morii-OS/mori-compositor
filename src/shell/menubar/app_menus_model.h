@@ -37,7 +37,10 @@ class AppMenusModel
 {
 public:
     enum class Kind {
-        User,
+        // The bar's leading cell: the Mori Bloom, opening the session menu. It is
+        // not an application's menu and no exporter owns it, so it is a row of its
+        // own rather than a special case of Application.
+        Brand,
         Application,
         Menu,
     };
@@ -85,7 +88,7 @@ public:
     compositor::MenuModel *desktopMainMenu() const { return m_desktopMainMenu.get(); }
 
 private:
-    void buildUserMenu();
+    void buildSessionMenu();
     void retranslate();
     void fillApplicationMenu();
     void updateDesktop();
@@ -117,7 +120,7 @@ private:
     // The evdev code of the key lighting a row, or 0.
     uint32_t m_heldKey = 0;
 
-    std::unique_ptr<ui::Menu> m_userMenu;
+    std::unique_ptr<ui::Menu> m_sessionMenu;
     std::unique_ptr<ui::Menu> m_applicationRowMenu;
     // By entry id.
     std::map<int32_t, std::unique_ptr<MenuPopup>> m_popups;

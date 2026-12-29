@@ -98,7 +98,8 @@ struct MenuBarMetrics {
     // short of the window's edge instead of running into it. The plate begins at
     // the inset and the ink nine further in, which puts an end item's ink 18 px
     // from the edge - the margin, and half a plate again. These are the insets of
-    // the user's avatar at the bar's left and of the clock at its right.
+    // the clock at the bar's right; the Bloom at its left is not an end cell and
+    // keeps the bar's ordinary cell instead, so its ink is one edge margin in.
     static constexpr double leadingInset() { return kEdgeMargin - (kItemGap - kHighlightGap) / 2; }
     static constexpr double trailingInset() { return kHighlightGap / 2; }
     // The clock's cell: the label, the space to its panel, and the bar's edge.
@@ -106,10 +107,6 @@ struct MenuBarMetrics {
     {
         return kItemGap / 2 + textWidth + 2 * kSmallSpacing + kEdgeMargin;
     }
-    // The user row's cell: the avatar with an edge margin before it and the
-    // plate's own room after it.
-    static constexpr double userCellWidth() { return kItemGap / 2 + kEdgeMargin + kIconSize + 2 * kSmallSpacing; }
-
     // The one ink width that is an item's own shape rather than the bar's: a
     // battery shell is drawn wider than it is tall, and 1.2.0 gave it 6 more
     // logical pixels than a symbolic mark.
@@ -122,17 +119,19 @@ struct MenuBarMetrics {
 
     // --- The Mori Bloom ---
 
-    // The identity sheet's row 7: the Bloom in the menu bar, 16 px, with no
-    // text beside it. It is a mark and not a control - it takes no pointer,
-    // lights no plate and opens nothing - so the bar's leading edge says whose
-    // desktop this is without offering a button that does nothing.
+    // The identity sheet's row 7: the Bloom in the menu bar, 16 px, with no text
+    // beside it. It is the bar's leading control - the cell that opens the session
+    // menu, which is where an account's commands have lived since 1.2 shipped them
+    // behind the avatar there. The avatar is gone and the Bloom is in its place, so
+    // the bar's leading edge both says whose desktop this is and answers a click.
     static constexpr double kBrandIconSize = kIconSize;
-    // The Bloom takes the cell any other single mark in the bar takes, so the
-    // bar's rhythm runs on from the edge with no special case - and, like every
-    // other mark, its ink is centred in that cell, which puts it exactly one
-    // edge margin from the window edge because kItemGap and kEdgeMargin are the
-    // same 12. It is a mark rather than an item, so the cell is never lit; the
-    // width is a whole number of device pixels at every scale Mori offers.
+    // The Bloom takes the cell any other single mark in the bar takes. Two things
+    // follow from that and both matter: the bar's rhythm runs on from the edge with
+    // no special case, and because the cell is square about its ink the mark sits
+    // exactly one edge margin from the window's edge - (40 - 16) / 2 = 12 - which is
+    // where the identity sheet puts it. Equal insets also centre the plate in the
+    // cell, so a lit Bloom is inset from the window edge by the plate's own margin
+    // rather than hanging off it.
     static constexpr double brandCellWidth() { return markCellWidth(); }
 
     // --- The plate ---

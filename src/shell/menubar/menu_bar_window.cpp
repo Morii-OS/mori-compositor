@@ -108,7 +108,6 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
     auto root = std::make_unique<Root>(this);
     m_root = root.get();
 
-    m_brand = m_root->addChild<BarBrand>(this);
     m_menuSlot = m_root->addChild<MenuSlot>();
     m_menuSlot->setName("app-menus");
     ui::LayoutHints fill;
@@ -331,7 +330,6 @@ void MenuBarWindow::updateLook()
     if (wm::StatusItems *items = m_shell->windowManager() ? m_shell->windowManager()->statusItems() : nullptr) {
         items->setAppearance(light, textColor().argb());
     }
-    m_brand->updateLook();
     for (StatusIcon *icon : {m_volume, m_bluetooth, m_network, m_battery, m_control})
         icon->updateLook();
     m_clock->updateLook();
@@ -476,7 +474,6 @@ void MenuBarWindow::layoutRow()
         if (view->layoutHints().preferredWidth != width || !view->layoutHints().fillHeight)
             view->setLayoutHints(hints);
     };
-    preferred(m_brand, m_brand->preferredWidth());
     preferred(m_recording, m_recording->preferredWidth());
     preferred(m_agentControl, m_agentControl->preferredWidth());
     m_statusItems->setVisible(m_statusItems->count() > 0);

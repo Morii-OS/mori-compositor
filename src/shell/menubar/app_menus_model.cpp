@@ -31,14 +31,14 @@ namespace cutefish::shell {
 AppMenusModel::AppMenusModel(Shell *shell, AppMenuRegistrar *registrar, PowerActions *power)
     : m_shell(shell)
     , m_power(power)
-    , m_userMenu(std::make_unique<ui::Menu>())
+    , m_sessionMenu(std::make_unique<ui::Menu>())
     , m_applicationRowMenu(std::make_unique<ui::Menu>())
 {
     m_applicationMenu = std::make_unique<ApplicationMenu>(shell->bus(), shell->taskWindows(), shell->tasks(),
                                                           registrar);
-    buildUserMenu();
+    buildSessionMenu();
     m_applicationRowMenu->onAboutToShow = [this] { fillApplicationMenu(); };
-    m_userMenu->onClosed = [this] { menuClosed(); };
+    m_sessionMenu->onClosed = [this] { menuClosed(); };
     m_applicationRowMenu->onClosed = [this] { menuClosed(); };
     m_rowsTimer.setSingleShot(true);
     m_rowsTimer.onTimeout = [this] { updateRows(); };
@@ -49,7 +49,7 @@ AppMenusModel::AppMenusModel(Shell *shell, AppMenuRegistrar *registrar, PowerAct
         if (m_shown != m_applicationMenu->menu())
             return;
         for (size_t i = 0; i < m_rows.size(); ++i) {
-            if (m_rows[i].kind != Kind::User && m_rows[i].id == id)
+            if (m_rows[i].kind != Kind::Brand && m_rows[i].id == id)
                 activationRequested(i);
         }
     }));
@@ -96,15 +96,15 @@ AppMenusModel::~AppMenusModel()
     m_subscriptions.clear();
     m_shownSubscriptions.clear();
     m_popups.clear();
-    m_userMenu->onClosed = nullptr;
+    m_sessionMenu->onClosed = nullptr;
     m_applicationRowMenu->onClosed = nullptr;
-    m_userMenu->close();
+    m_sessionMenu->close();
     m_applicationRowMenu->close();
 }
 
-void AppMenusModel::buildUserMenu()
+void AppMenusModel::buildSessionMenu()
 {
-    ui::Menu &menu = *m_userMenu;
+    ui::Menu &menu = *m_sessionMenu;
     Shell *shell = m_shell;
     menu.addItem(tr("About"), [shell] { shell->openSettings({"-m", "about"}); });
     menu.addItem(tr("Settings"), [shell] { shell->openSettings(); });
@@ -135,9 +135,9 @@ void AppMenusModel::buildUserMenu()
 
 void AppMenusModel::retranslate()
 {
-    m_userMenu->close();
-    m_userMenu->clear();
-    buildUserMenu();
+    m_sessionMenu->close();
+    m_sessionMenu->clear();
+    buildSessionMenu();
     m_applicationRowMenu->close();
     m_applicationMenu->retranslate();
 }
@@ -284,7 +284,7 @@ void AppMenusModel::onKeyPressed(uint32_t keysym, uint32_t modifiers, uint32_t e
     if (!matcher)
         return;
     for (size_t i = 0; i < m_rows.size(); ++i) {
-        if (m_rows[i].kind != Kind::User && m_rows[i].id >= 0 && holdsKeyEquivalent(m_rows[i].id, matcher)) {
+        if (m_rows[i].kind != Kind::Brand && m_rows[i].id >= 0 && holdsKeyEquivalent(m_rows[i].id, matcher)) {
             m_heldKey = evdevCode;
             keyActivated(i);
             return;
@@ -301,7 +301,7 @@ void AppMenusModel::scheduleRows()
 void AppMenusModel::updateRows()
 {
     std::vector<Row> rows;
-    rows.push_back({Kind::User, {}, -1});
+    rows.push_back({Kind::Brand, {}, -1});
     const std::string &title = m_applicationMenu->title();
     if (!title.empty()) {
         rows.push_back({Kind::Application, title, -1});
@@ -325,7 +325,7 @@ void AppMenusModel::updateRows()
     std::map<int32_t, std::unique_ptr<MenuPopup>> carried;
     for (auto it = m_popups.begin(); it != m_popups.end();) {
         const bool kept = std::any_of(m_rows.begin(), m_rows.end(),
-                                      [&](const Row &row) { return row.kind != Kind::User && row.id == it->first; });
+                                      [&](const Row &row) { return row.kind != Kind::Brand && row.id == it->first; });
         if (kept) {
             ++it;
             continue;
@@ -350,7 +350,7 @@ std::optional<int32_t> AppMenusModel::successor(const std::vector<Row> &previous
                                                 const std::map<int32_t, std::unique_ptr<MenuPopup>> &carried) const
 {
     const auto old = std::find_if(previous.begin(), previous.end(),
-                                  [&](const Row &row) { return row.kind != Kind::User && row.id == id; });
+                                  [&](const Row &row) { return row.kind != Kind::Brand && row.id == id; });
     if (old == previous.end())
         return std::nullopt;
     const auto fits = [&](size_t index) {
@@ -372,7 +372,7 @@ bool AppMenusModel::hasMenu(size_t row) const
 {
     if (row >= m_rows.size())
         return false;
-    if (m_rows[row].kind == Kind::User || (m_rows[row].kind == Kind::Application && m_rows[row].id < 0))
+    if (m_rows[row].kind == Kind::Brand || (m_rows[row].kind == Kind::Application && m_rows[row].id < 0))
         return true;
     const compositor::MenuItem *item = m_shown ? m_shown->item(m_rows[row].id) : nullptr;
     return item && (item->hasSubmenu || !item->children.empty());
@@ -382,8 +382,8 @@ ui::Menu *AppMenusModel::menuAt(size_t row)
 {
     if (!hasMenu(row))
         return nullptr;
-    if (m_rows[row].kind == Kind::User)
-        return m_userMenu.get();
+    if (m_rows[row].kind == Kind::Brand)
+        return m_sessionMenu.get();
     if (m_rows[row].kind == Kind::Application && m_rows[row].id < 0)
         return m_applicationRowMenu.get();
     const int32_t id = m_rows[row].id;
@@ -402,8 +402,8 @@ std::optional<size_t> AppMenusModel::rowOf(const ui::Menu *menu) const
 {
     for (size_t i = 0; i < m_rows.size(); ++i) {
         const Row &row = m_rows[i];
-        if (row.kind == Kind::User) {
-            if (menu == m_userMenu.get())
+        if (row.kind == Kind::Brand) {
+            if (menu == m_sessionMenu.get())
                 return i;
         } else if (row.kind == Kind::Application && row.id < 0) {
             if (menu == m_applicationRowMenu.get())

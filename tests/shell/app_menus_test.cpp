@@ -6,8 +6,11 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <string>
 #include <tuple>
 
 #include <linux/input-event-codes.h>
@@ -22,6 +25,7 @@
 #include "fake_renderer.h"
 #include "input/input_manager.h"
 #include "input/seat.h"
+#include "brand_directory.h"
 #include "loop_test_util.h"
 #include "scene/node.h"
 #include "scene/scene.h"
@@ -42,6 +46,7 @@
 #include "wm/window_manager.h"
 
 using namespace cutefish;
+using cutefish::testsupport::ScopedBrandDirectory;
 namespace dbus = base::dbus;
 
 namespace {
@@ -454,21 +459,58 @@ protected:
 
 } // namespace
 
-TEST_F(AppMenusTest, TheUserEntryAloneWithNothingFocusedAndNoDesktopMenu)
+TEST_F(AppMenusTest, TheBrandEntryAloneWithNothingFocusedAndNoDesktopMenu)
 {
     EXPECT_TRUE(view->model().isDesktop());
     ASSERT_EQ(titles(), (std::vector<std::string> {"", "Desktop"}));
-    EXPECT_EQ(shell::AppMenusModel::Kind::User, view->model().rows()[0].kind);
+    EXPECT_EQ(shell::AppMenusModel::Kind::Brand, view->model().rows()[0].kind);
     EXPECT_EQ(shell::AppMenusModel::Kind::Application, view->model().rows()[1].kind);
 
-    EXPECT_EQ(ui::RectF(0, 0, 46, 32), entryRect(0));
-    EXPECT_EQ(9, view->entry(0)->leftInset());
-    EXPECT_EQ(3, view->entry(0)->rightInset());
-    EXPECT_EQ(46, entryRect(1).x);
+    // The Mori Bloom, in the cell every other single mark in the bar takes: its ink
+    // one edge margin from the window's edge, and the next cell running on from 40.
+    EXPECT_EQ(ui::RectF(0, 0, 40, 32), entryRect(0));
+    EXPECT_EQ(6, view->entry(0)->leftInset());
+    EXPECT_EQ(6, view->entry(0)->rightInset());
+    EXPECT_EQ(shell::MenuBarMetrics::kEdgeMargin, entryCentre(0).x() - 8);
+    EXPECT_EQ(40, entryRect(1).x);
     EXPECT_EQ(3, view->entry(1)->leftInset());
 }
 
-TEST_F(AppMenusTest, TheUserMenuOpensUnderItsPlateAndClosesOnASecondClick)
+TEST_F(AppMenusTest, TheBarLeadingCellDrawsTheMoriBloomForItsGround)
+{
+    ScopedBrandDirectory brand;
+
+    // Dark ground, light ink: the bar's contents are light here, so the mark is the
+    // master inked for a dark field.
+    ASSERT_FALSE(bar->lightContents());
+    view->barChanged();
+    EXPECT_EQ(brand.dirName() + "/mori-bloom-micro-light.svg", view->brandSource());
+
+    bar->light = true;
+    view->barChanged();
+    EXPECT_EQ(brand.dirName() + "/mori-bloom-micro-dark.svg", view->brandSource());
+    bar->light = false;
+    view->barChanged();
+
+    // 16 px of mark, one edge margin from the window's edge, centred in the band, and
+    // the micro master because 16 is where the reference's own gutter closes.
+    const ui::RectF cell = entryRect(0);
+    const ui::RectF mark = view->entry(0)->children().front()->geometry();
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, mark.width);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, mark.height);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kEdgeMargin, mark.x);
+    EXPECT_DOUBLE_EQ((shell::MenuBarMetrics::kHeight - shell::MenuBarMetrics::kBrandIconSize) / 2, mark.y);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, shell::MenuBarMetrics::kIconSize);
+
+    // One Bloom in the bar, not two: the cell that carries the account's commands is
+    // the cell that carries the mark, so the bar's left edge is not a pair of the same
+    // drawing side by side, one of which answers nothing.
+    EXPECT_EQ(1, std::count_if(view->children().begin(), view->children().end(), [](const auto &child) {
+                  return child->name() == "brand";
+              }));
+}
+
+TEST_F(AppMenusTest, TheSessionMenuOpensUnderItsPlateAndClosesOnASecondClick)
 {
     click(entryCentre(0).x(), 16);
     ASSERT_EQ(0, view->currentIndex());
@@ -480,7 +522,7 @@ TEST_F(AppMenusTest, TheUserMenuOpensUnderItsPlateAndClosesOnASecondClick)
     EXPECT_TRUE(menu->isOpen());
     const auto bounds = menuBounds();
     ASSERT_TRUE(bounds);
-    EXPECT_EQ(9, bounds->x());
+    EXPECT_EQ(6, bounds->x());
     EXPECT_EQ(38, bounds->y());
     EXPECT_EQ(1u, manager.popupGrabs().size());
 

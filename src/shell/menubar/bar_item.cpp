@@ -6,7 +6,6 @@
 
 #include <cmath>
 
-#include "shell/shell_data.h"
 #include "ui/icon.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -409,36 +408,6 @@ void BarLabel::layout()
         static_cast<ShadowContent *>(m_shadow->content())->m_size = {bounds.width, bounds.height};
         m_shadow->contentChanged();
     }
-}
-
-BarBrand::BarBrand(BarContext *bar)
-    : m_bar(bar)
-{
-    setName("brand");
-    m_icon = addChild<BarIcon>();
-}
-
-void BarBrand::updateLook()
-{
-    // The two Bloom files differ only in their ink, so the mark is chosen by the
-    // ground the bar sits on the same way every other mark in it is - the
-    // directory is named for the ground. Nothing here redraws the Bloom: the
-    // artwork is Mori's and ships as its masters have it.
-    m_source = shellDataFile(m_bar->lightContents() ? "menubar/dark/mori-bloom-symbolic-dark.svg"
-                                                   : "menubar/light/mori-bloom-symbolic-light.svg");
-    m_icon->setSource(m_source);
-    m_icon->setColor(m_bar->textColor());
-    m_icon->setDropShadow(m_bar->lightContents());
-    requestPaint();
-}
-
-void BarBrand::layout()
-{
-    const ui::RectF bounds = localRect();
-    const double side = MenuBarMetrics::kBrandIconSize;
-    // One edge margin of ground in front of the mark, and the band's own centre
-    // under it - the same two numbers every other mark in the bar is placed by.
-    m_icon->setGeometry({MenuBarMetrics::kEdgeMargin, (bounds.height - side) / 2, side, side});
 }
 
 } // namespace cutefish::shell
