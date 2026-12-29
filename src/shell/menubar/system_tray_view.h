@@ -45,7 +45,9 @@ public:
         std::function<std::string(const std::string &key, uint32_t modifiers)> shortcutText;
     };
 
-    static constexpr double kItemWidth = 40;
+    // A tray item is a cell holding one 16 px mark, the same cell a status
+    // icon takes, so the right-hand side of the bar keeps one rhythm.
+    static constexpr double kItemWidth = MenuBarMetrics::markCellWidth();
 
     SystemTrayView(BarContext *bar, SystemTrayModel *model, Host host);
     ~SystemTrayView() override;

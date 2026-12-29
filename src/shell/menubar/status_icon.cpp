@@ -29,14 +29,7 @@ public:
         requestPaint();
     }
 
-    double size() const
-    {
-        const double ratio = windowScale(this);
-        double pixels = std::round(6 * ratio);
-        if (std::fmod(std::round(BarContext::kIconSize * ratio) - pixels, 2.0) != 0)
-            pixels += 1;
-        return pixels / ratio;
-    }
+    double size() const { return MenuBarMetrics::indicatorSize(windowScale(this)); }
 
 protected:
     void paint(ui::Painter &painter) override
@@ -54,9 +47,9 @@ private:
 StatusIcon::StatusIcon(BarContext *bar)
     : BarItem(bar)
 {
-    setInsets(BarContext::kHighlightGap / 2, BarContext::kHighlightGap / 2);
+    setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
     m_content = addChild<ui::RowLayout>();
-    m_content->setSpacing(BarContext::kSmallSpacing);
+    m_content->setSpacing(MenuBarMetrics::kSmallSpacing);
     m_icon = m_content->addChild<BarIcon>();
     m_indicator = m_content->addChild<Indicator>();
     m_indicator->setVisible(false);
@@ -146,11 +139,11 @@ void StatusIcon::updateContent()
     setGlyphWidth(!m_label.empty() || m_indicatorColor ? 0 : m_iconWidth);
     ui::LayoutHints icon;
     icon.preferredWidth = m_iconWidth;
-    icon.preferredHeight = BarContext::kIconSize;
+    icon.preferredHeight = MenuBarMetrics::kIconSize;
     m_icon->setLayoutHints(icon);
     ui::LayoutHints dot;
     dot.preferredWidth = m_indicator->size();
-    dot.preferredHeight = BarContext::kIconSize;
+    dot.preferredHeight = MenuBarMetrics::kIconSize;
     m_indicator->setLayoutHints(dot);
     requestLayout();
     if (onPreferredWidthChanged)
@@ -180,7 +173,7 @@ void StatusIcon::updateLook()
 
 double StatusIcon::preferredWidth() const
 {
-    return BarContext::kItemGap + m_content->horizontalExtent().preferred + BarContext::kSmallSpacing * 2;
+    return MenuBarMetrics::statusCellWidth(m_content->horizontalExtent().preferred);
 }
 
 void StatusIcon::layout()
@@ -198,8 +191,7 @@ ClockItem::ClockItem(BarContext *bar)
     : BarItem(bar)
 {
     setName("clock");
-    setInsets(BarContext::kHighlightGap / 2,
-              BarContext::kEdgeMargin - (BarContext::kItemGap - BarContext::kHighlightGap) / 2);
+    setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::leadingInset());
     m_label = addChild<BarLabel>();
     m_label->setFontFeatures({{"tnum", 1}});
     updateLook();
@@ -218,8 +210,7 @@ void ClockItem::setText(const std::string &text)
 
 double ClockItem::preferredWidth() const
 {
-    return BarContext::kItemGap / 2 + m_label->sizeHint().width + BarContext::kSmallSpacing * 2
-            + BarContext::kEdgeMargin;
+    return MenuBarMetrics::clockCellWidth(m_label->sizeHint().width);
 }
 
 void ClockItem::updateLook()
@@ -237,8 +228,8 @@ void ClockItem::layout()
 StopItem::StopItem(BarContext *bar)
     : BarItem(bar)
 {
-    setInsets(BarContext::kHighlightGap / 2, BarContext::kHighlightGap / 2);
-    setGlyphWidth(BarContext::kIconSize);
+    setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
+    setGlyphWidth(MenuBarMetrics::kIconSize);
     m_icon = addChild<BarIcon>();
     m_icon->setSource(shellDataFile("menubar/recording-stop.svg"), true);
     updateLook();
@@ -253,7 +244,7 @@ void StopItem::updateLook()
 
 void StopItem::layout()
 {
-    m_icon->setGeometry(centred({BarContext::kIconSize, BarContext::kIconSize}));
+    m_icon->setGeometry(centred({MenuBarMetrics::kIconSize, MenuBarMetrics::kIconSize}));
 }
 
 } // namespace cutefish::shell

@@ -45,9 +45,6 @@ namespace cutefish::shell {
 
 using Panel = MenuBarPanels::Panel;
 
-static constexpr double kMenuGap = 6;
-static constexpr double kBackgroundAlpha = 0.6;
-
 class MenuBarWindow::Root final : public ui::RowLayout
 {
 public:
@@ -111,6 +108,7 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
     auto root = std::make_unique<Root>(this);
     m_root = root.get();
 
+    m_brand = m_root->addChild<BarBrand>(this);
     m_menuSlot = m_root->addChild<MenuSlot>();
     m_menuSlot->setName("app-menus");
     ui::LayoutHints fill;
@@ -179,7 +177,7 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
     m_bluetooth = statusIcon("bluetooth", Panel::Bluetooth, MenuBar::Control::Bluetooth);
     m_network = statusIcon("network", Panel::Network, MenuBar::Control::WiFi);
     m_battery = statusIcon("battery", Panel::Battery, MenuBar::Control::Battery);
-    m_battery->setIconWidth(BarContext::kIconSize + 6);
+    m_battery->setIconWidth(MenuBarMetrics::batteryIconWidth());
     m_control = statusIcon("control", Panel::ControlCenter, std::nullopt);
     m_control->setIconName("control");
     m_clock = m_root->addChild<ClockItem>(this);
@@ -259,8 +257,9 @@ void MenuBarWindow::updateGeometry()
     if (!output)
         return;
     m_window->setOutput(output->name);
-    m_window->setGeometry(base::Rect(output->bounds.x(), output->bounds.y(), output->bounds.width(), kHeight));
-    m_window->setExclusiveZone(wm::ScreenEdge::Top, kHeight);
+    m_window->setGeometry(base::Rect(output->bounds.x(), output->bounds.y(), output->bounds.width(),
+                                     MenuBarMetrics::kHeight));
+    m_window->setExclusiveZone(wm::ScreenEdge::Top, MenuBarMetrics::kHeight);
     updateStatusItemLimits();
     updatePlateBlur();
 }
@@ -272,7 +271,7 @@ void MenuBarWindow::updateStatusItemLimits()
         return;
     const base::Rect geometry = m_window->geometry();
     items->setBarOrigin(geometry.topLeft());
-    items->setLimits(kHeight, std::max(kHeight, geometry.width() / 3));
+    items->setLimits(MenuBarMetrics::kHeight, std::max(MenuBarMetrics::kHeight, geometry.width() / 3));
 }
 
 void MenuBarWindow::setWallpaper(Wallpaper *wallpaper)
@@ -309,15 +308,16 @@ void MenuBarWindow::updateLook()
     bool light = m_backdrop->isValid() ? m_backdrop->useLightForeground() : dark;
     m_fill = {0, 0, 0, 0};
     if (opaque) {
-        m_fill = dark ? ui::Color::rgb(0x202020) : ui::Color::rgb(0xDADADA);
+        m_fill = dark ? ui::Color::rgb(MenuBarMetrics::kOpaqueDarkGround)
+                      : ui::Color::rgb(MenuBarMetrics::kOpaqueLightGround);
         light = dark;
     } else if (m_menuBar->isBackgroundShown()) {
         // The contents are judged against the fill, the wallpaper's mean
         // color, not against the texture the bare bar would show.
         const ui::Color mean = m_backdrop->isValid() ? m_backdrop->meanColor()
-                : dark                                ? ui::Color::rgb(0x1E1E1E)
-                                                      : ui::Color::rgb(0xF6F6F6);
-        m_fill = mean.withAlpha(kBackgroundAlpha);
+                : dark                                ? ui::Color::rgb(MenuBarMetrics::kThemeDarkGround)
+                                                      : ui::Color::rgb(MenuBarMetrics::kThemeLightGround);
+        m_fill = mean.withAlpha(MenuBarMetrics::kFillAlpha);
         light = BarBackdrop::prefersWhite(BarBackdrop::relativeLuminance(mean.r, mean.g, mean.b));
     }
     if (m_wallpaper)
@@ -331,6 +331,7 @@ void MenuBarWindow::updateLook()
     if (wm::StatusItems *items = m_shell->windowManager() ? m_shell->windowManager()->statusItems() : nullptr) {
         items->setAppearance(light, textColor().argb());
     }
+    m_brand->updateLook();
     for (StatusIcon *icon : {m_volume, m_bluetooth, m_network, m_battery, m_control})
         icon->updateLook();
     m_clock->updateLook();
@@ -475,6 +476,7 @@ void MenuBarWindow::layoutRow()
         if (view->layoutHints().preferredWidth != width || !view->layoutHints().fillHeight)
             view->setLayoutHints(hints);
     };
+    preferred(m_brand, m_brand->preferredWidth());
     preferred(m_recording, m_recording->preferredWidth());
     preferred(m_agentControl, m_agentControl->preferredWidth());
     m_statusItems->setVisible(m_statusItems->count() > 0);
@@ -656,7 +658,9 @@ void MenuBarWindow::toggleControlMenu(StatusIcon *icon, MenuBar::Control control
     m_controlMenuIcon = icon;
     icon->setContextMenuPressed(true);
     menu.setAvailableGeometry(availableGeometry());
-    menu.popupAt(icon->window(), icon->mapToWindow({icon->leftInset(), icon->geometry().height + kMenuGap}));
+    const ui::PointF below = icon->mapToWindow({icon->leftInset(),
+                                                 icon->geometry().height + MenuBarMetrics::kMenuGap});
+    menu.popupAt(icon->window(), below);
 }
 
 void MenuBarWindow::closeControlMenu()

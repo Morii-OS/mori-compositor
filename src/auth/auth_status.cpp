@@ -17,9 +17,8 @@ namespace cutefish::auth {
 
 namespace {
 
-constexpr double kLastRightInset =
-        shell::BarContext::kEdgeMargin - (shell::BarContext::kItemGap - shell::BarContext::kHighlightGap) / 2;
-constexpr double kInset = shell::BarContext::kHighlightGap / 2;
+constexpr double kLastRightInset = shell::MenuBarMetrics::leadingInset();
+constexpr double kInset = shell::MenuBarMetrics::trailingInset();
 
 } // namespace
 
@@ -30,7 +29,7 @@ AuthStatus::AuthStatus(bool login)
     m_network->setName("network");
     m_battery = addChild<shell::StatusIcon>(this);
     m_battery->setName("battery");
-    m_battery->setIconWidth(kIconSize + 6);
+    m_battery->setIconWidth(shell::MenuBarMetrics::batteryIconWidth());
 
     base::dbus::Connection *sessionBus = login ? nullptr : base::dbus::Connection::session(core::mainLoop());
     base::dbus::Connection *systemBus = base::dbus::Connection::system(core::mainLoop());

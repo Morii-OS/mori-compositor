@@ -14,7 +14,9 @@
 
 namespace cutefish::shell {
 
-static constexpr double kInset = BarContext::kHighlightGap / 2;
+// A status item's plate and its surface both take half of the room a cell
+// keeps past its ink.
+constexpr double kInset = MenuBarMetrics::trailingInset();
 
 StatusItemsView::StatusItemsView(BarContext *bar, wm::StatusItems *items)
     : m_bar(bar)

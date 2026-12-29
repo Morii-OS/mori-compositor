@@ -6,6 +6,7 @@
 
 #include <cmath>
 
+#include "shell/shell_data.h"
 #include "ui/icon.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -15,12 +16,14 @@ namespace cutefish::shell {
 
 ui::Color BarContext::textColor() const
 {
-    return lightContents() ? ui::Color::rgb(0xFFFFFF) : ui::Color {0, 0, 0, 217};
+    return lightContents() ? ui::Color::rgb(MenuBarMetrics::kInkWhite)
+                           : ui::Color {0, 0, 0, MenuBarMetrics::kInkOnLightGroundAlpha};
 }
 
 ui::Color BarContext::menuTextColor() const
 {
-    return lightContents() ? ui::Color::rgb(0xFFFFFF) : ui::Color::rgb(0x000000);
+    return lightContents() ? ui::Color::rgb(MenuBarMetrics::kInkWhite)
+                           : ui::Color::rgb(MenuBarMetrics::kMenuInkOnLightGround);
 }
 
 static double anchorCentre(double length)
@@ -75,15 +78,24 @@ ui::RectF BarItem::centred(const ui::SizeF &size) const
 
 double BarItem::plateWidth(double scale) const
 {
-    double pixels = std::round((geometry().width - m_leftInset - m_rightInset) * scale);
-    if (m_glyphWidth > 0 && std::fmod(pixels - std::round(m_glyphWidth * scale), 2.0) != 0)
-        pixels -= 1;
-    return pixels / scale;
+    return MenuBarMetrics::plateWidth(geometry().width, m_leftInset, m_rightInset, m_glyphWidth,
+                              scale);
 }
 
-bool BarItem::isPlateShown() const
+// Whatever the item is doing to the bar wins over what the pointer is doing to
+// the item, and a press is the same strength as being on: the moment before a
+// panel opens should look like the panel being open.
+//
+// A hover plate is a promise that the item answers the pointer, so an item that
+// answers nothing keeps no promise: the greeter's battery only reports, and a
+// status item from a client is lit by the client itself. Those stay unlit.
+BarItem::Plate BarItem::plateState() const
 {
-    return m_checked || m_contextMenuPressed;
+    if (m_checked || m_contextMenuPressed || m_pressed)
+        return Plate::Active;
+    if (m_hovered && (onClicked || onPressed || onDoubleClicked))
+        return Plate::Hovered;
+    return Plate::None;
 }
 
 ui::RectF BarItem::plateRect() const
@@ -93,13 +105,18 @@ ui::RectF BarItem::plateRect() const
     const ui::Window *w = window();
     const double scale = w ? w->scale() : 1;
     const double width = plateWidth(scale);
-    return {m_leftInset + (geometry().width - m_leftInset - m_rightInset - width) / 2, 4, width,
-            geometry().height - 8};
+    const double height = MenuBarMetrics::plateHeight(geometry().height);
+    return {m_leftInset + (geometry().width - m_leftInset - m_rightInset - width) / 2,
+            (geometry().height - height) / 2, width, height};
 }
 
 ui::Color BarItem::plateColor() const
 {
-    return m_bar->lightContents() ? ui::Color {255, 255, 255, 51} : ui::Color {0, 0, 0, 26};
+    const bool darkGround = m_bar->lightContents();
+    const bool faint = plateState() == Plate::Hovered;
+    const int alpha = faint ? MenuBarMetrics::hoverAlpha(darkGround)
+                            : MenuBarMetrics::plateAlpha(darkGround);
+    return darkGround ? ui::Color {255, 255, 255, uint8_t(alpha)} : ui::Color {0, 0, 0, uint8_t(alpha)};
 }
 
 void BarItem::paint(ui::Painter &painter)
@@ -113,13 +130,22 @@ void BarItem::paint(ui::Painter &painter)
 
 void BarItem::pointerEnter()
 {
+    m_hovered = true;
+    requestPaint();
     if (onEntered)
         onEntered();
+}
+
+void BarItem::pointerLeave()
+{
+    m_hovered = false;
+    requestPaint();
 }
 
 void BarItem::pointerPress(const ui::PointerEvent &event)
 {
     m_pressed = true;
+    requestPaint();
     m_pressedButton = event.button;
     m_pressPosition = event.position;
     m_doubleClicked = false;
@@ -142,6 +168,7 @@ void BarItem::cancelPress()
 {
     m_pressed = false;
     m_doubleClicked = false;
+    requestPaint();
 }
 
 void BarItem::pointerRelease(const ui::PointerEvent &event)
@@ -149,6 +176,7 @@ void BarItem::pointerRelease(const ui::PointerEvent &event)
     const bool click = m_pressed && localRect().contains(event.position) && !m_doubleClicked;
     m_pressed = false;
     m_doubleClicked = false;
+    requestPaint();
     if (click && onClicked) {
         ui::PointerEvent clicked = event;
         clicked.button = m_pressedButton;
@@ -156,11 +184,14 @@ void BarItem::pointerRelease(const ui::PointerEvent &event)
     }
 }
 
+// A shadow needs room past what casts it, and the shipped row of ink sat one
+// logical pixel low inside that room.
 static ui::RectF shadowBox(const ui::RectF &content)
 {
-    return {anchorCentre(content.width) - anchorCentre(content.width + 16),
-            anchorCentre(content.height) - anchorCentre(content.height + 16) + 1, content.width + 16,
-            content.height + 16};
+    const double grow = MenuBarMetrics::kShadowBoxGrow;
+    return {anchorCentre(content.width) - anchorCentre(content.width + grow),
+            anchorCentre(content.height) - anchorCentre(content.height + grow) + 1, content.width + grow,
+            content.height + grow};
 }
 
 class ShadowContent final : public ui::View
@@ -236,8 +267,8 @@ private:
 BarIcon::BarIcon()
 {
     // First, so it is drawn under the icon.
-    m_shadow = addChild<ui::BlurredCopy>(6, 0.5);
-    m_shadow->setOpacity(0.25);
+    m_shadow = addChild<ui::BlurredCopy>(MenuBarMetrics::kShadowBlur, MenuBarMetrics::kShadowScale);
+    m_shadow->setOpacity(MenuBarMetrics::kIconShadowOpacity);
     m_shadow->setVisible(false);
     auto *content = m_shadow->setContent<ShadowContent>();
     m_shadowFace = content->addChild<Face>();
@@ -303,15 +334,15 @@ void BarIcon::layout()
 
 BarLabel::BarLabel()
 {
-    m_shadow = addChild<ui::BlurredCopy>(6, 0.5);
-    m_shadow->setOpacity(0.3);
+    m_shadow = addChild<ui::BlurredCopy>(MenuBarMetrics::kShadowBlur, MenuBarMetrics::kShadowScale);
+    m_shadow->setOpacity(MenuBarMetrics::kTextShadowOpacity);
     m_shadow->setVisible(false);
     auto *content = m_shadow->setContent<ShadowContent>();
     m_shadowText = content->addChild<ui::Label>();
     m_shadowText->setColor(ui::Color {0, 0, 0, 255});
     m_label = addChild<ui::StyledLabel>();
     for (ui::Label *label : {m_shadowText, static_cast<ui::Label *>(m_label)}) {
-        label->setFontSize(BarContext::kFontPointSize * 4 / 3);
+        label->setFontSize(MenuBarMetrics::kFontPointSize * MenuBarMetrics::kPointsToPixels);
         label->setElide(ui::Label::Elide::None);
     }
     m_label->setSubpixelAntialiasing(false);
@@ -354,7 +385,7 @@ void BarLabel::setFontFeatures(const std::vector<std::pair<std::string, int>> &f
 void BarLabel::setDropShadow(bool shadow)
 {
     m_label->setStyle(shadow ? ui::StyledLabel::Style::Raised : ui::StyledLabel::Style::Normal,
-                      ui::Color {0, 0, 0, 36});
+                      ui::Color {0, 0, 0, MenuBarMetrics::kTextShadowAlpha});
     m_shadow->setVisible(shadow);
 }
 
@@ -378,6 +409,36 @@ void BarLabel::layout()
         static_cast<ShadowContent *>(m_shadow->content())->m_size = {bounds.width, bounds.height};
         m_shadow->contentChanged();
     }
+}
+
+BarBrand::BarBrand(BarContext *bar)
+    : m_bar(bar)
+{
+    setName("brand");
+    m_icon = addChild<BarIcon>();
+}
+
+void BarBrand::updateLook()
+{
+    // The two Bloom files differ only in their ink, so the mark is chosen by the
+    // ground the bar sits on the same way every other mark in it is - the
+    // directory is named for the ground. Nothing here redraws the Bloom: the
+    // artwork is Mori's and ships as its masters have it.
+    m_source = shellDataFile(m_bar->lightContents() ? "menubar/dark/mori-bloom-symbolic-dark.svg"
+                                                   : "menubar/light/mori-bloom-symbolic-light.svg");
+    m_icon->setSource(m_source);
+    m_icon->setColor(m_bar->textColor());
+    m_icon->setDropShadow(m_bar->lightContents());
+    requestPaint();
+}
+
+void BarBrand::layout()
+{
+    const ui::RectF bounds = localRect();
+    const double side = MenuBarMetrics::kBrandIconSize;
+    // One edge margin of ground in front of the mark, and the band's own centre
+    // under it - the same two numbers every other mark in the bar is placed by.
+    m_icon->setGeometry({MenuBarMetrics::kEdgeMargin, (bounds.height - side) / 2, side, side});
 }
 
 } // namespace cutefish::shell

@@ -30,8 +30,6 @@ class Shell;
 class AppMenusView final : public MenuBarAppMenus
 {
 public:
-    static constexpr double kPopupMargin = 6;
-
     AppMenusView(Shell *shell, MenuBarAppMenusHost host);
     ~AppMenusView() override;
 
