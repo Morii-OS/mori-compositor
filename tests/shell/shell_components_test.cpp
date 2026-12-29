@@ -2,8 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 
 #include <linux/input-event-codes.h>
 
@@ -179,6 +181,21 @@ protected:
         const ui::RectF rect = icon->iconRect();
         return base::PointF(window.x() + icon->geometry().x + rect.x + rect.width / 2,
                             window.y() + icon->geometry().y + rect.y + rect.height / 2);
+    }
+
+    // The distance the resting slots of the two icons closest to each other keep apart. An
+    // open drop gap only stretches the pair it sits between, so this is the spacing a dock
+    // fitted to its row actually gives every icon, gap included or not.
+    int tightestRestPitch(shell::DockWindow *dock)
+    {
+        std::vector<double> starts;
+        for (shell::DockIcon *icon : dock->icons())
+            starts.push_back(icon->restGeometry().x);
+        std::sort(starts.begin(), starts.end());
+        double pitch = std::numeric_limits<double>::max();
+        for (size_t row = 1; row < starts.size(); ++row)
+            pitch = std::min(pitch, starts[row] - starts[row - 1]);
+        return int(std::lround(pitch));
     }
 
     std::vector<std::string> dockIds(shell::DockWindow *dock)
@@ -1458,16 +1475,17 @@ TEST_F(ShellComponentsTest, AFullDockMakesRoomForTheGapBeforeTheDrop)
     shell::DockPresentation *presentation = dock->applicationPresentation();
     // Room for one more is taken out of the icons, which is what still has to fit along the
     // row. The container keeps the size the background setting gave it: since the two sizes
-    // were split apart, shrinking an icon no longer thins the dock around it. The pitch is
+    // were split apart, shrinking an icon no longer thins the dock around it. The spacing is
     // read from the resting slots rather than the drawn ones, because holding a pointer over
-    // the dock to make the gap magnifies what is drawn, and magnification is not what a
-    // full dock has to shrink to make room.
+    // the dock to make the gap magnifies what is drawn, and magnification is not what a full
+    // dock has to shrink to make room. Of the resting slots it is the tightest pair that
+    // carries the fit, since the gap itself opens a wider space where it is to land.
     const auto settledPitch = [&] {
         EXPECT_TRUE(test::runUntil([&] {
             frame();
             return !presentation->isRunning();
         }));
-        return int(std::lround(dock->icons()[2]->restGeometry().x - dock->icons()[1]->restGeometry().x));
+        return tightestRestPitch(dock);
     };
     const int full = settledPitch();
     const int thickness = dock->panelRect().height();
