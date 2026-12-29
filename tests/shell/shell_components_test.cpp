@@ -1458,13 +1458,16 @@ TEST_F(ShellComponentsTest, AFullDockMakesRoomForTheGapBeforeTheDrop)
     shell::DockPresentation *presentation = dock->applicationPresentation();
     // Room for one more is taken out of the icons, which is what still has to fit along the
     // row. The container keeps the size the background setting gave it: since the two sizes
-    // were split apart, shrinking an icon no longer thins the dock around it.
+    // were split apart, shrinking an icon no longer thins the dock around it. The pitch is
+    // read from the resting slots rather than the drawn ones, because holding a pointer over
+    // the dock to make the gap magnifies what is drawn, and magnification is not what a
+    // full dock has to shrink to make room.
     const auto settledPitch = [&] {
         EXPECT_TRUE(test::runUntil([&] {
             frame();
             return !presentation->isRunning();
         }));
-        return int(std::lround(dock->icons()[2]->geometry().x - dock->icons()[1]->geometry().x));
+        return int(std::lround(dock->icons()[2]->restGeometry().x - dock->icons()[1]->restGeometry().x));
     };
     const int full = settledPitch();
     const int thickness = dock->panelRect().height();
