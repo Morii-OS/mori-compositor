@@ -103,8 +103,12 @@ DockSettings::Values DockSettings::load(const std::string &path)
 
     Values values;
     values.iconSize = int(settings.intValue("Dock/IconSize", kBaseIconSize));
-    values.backgroundSize = int(std::clamp<int64_t>(settings.intValue("Dock/BackgroundSize", kBaseBackgroundSize),
-                                                   kSmallestBackgroundSize, kLargestBackgroundSize));
+    // The ceiling belongs to the icons in the container: a number the migration wrote for
+    // an icon size outside the control's range is read back as it stands rather than
+    // thinned into the icons it was sized around.
+    values.backgroundSize = int(std::clamp<int64_t>(
+            settings.intValue("Dock/BackgroundSize", DockMetrics::defaultBackgroundSize(values.iconSize)),
+            kSmallestBackgroundSize, DockMetrics::largestBackgroundSize(values.iconSize)));
     values.direction = Direction(settings.intValue("Dock/Direction", Bottom));
     values.visibility = Visibility(settings.intValue("Dock/Visibility", AlwaysShow));
     values.style = settings.intValue("Dock/Style", Floating) == int(Docked) ? Docked : Floating;
@@ -144,7 +148,8 @@ void DockSettings::setIconSize(int iconSize)
 // keeps the icons from being clipped belongs to the metrics, not to this value.
 void DockSettings::setBackgroundSize(int backgroundSize)
 {
-    backgroundSize = int(std::clamp<int64_t>(backgroundSize, kSmallestBackgroundSize, kLargestBackgroundSize));
+    backgroundSize = int(std::clamp<int64_t>(backgroundSize, kSmallestBackgroundSize,
+                                             DockMetrics::largestBackgroundSize(m_iconSize)));
     if (m_backgroundSize == backgroundSize)
         return;
     m_backgroundSize = backgroundSize;

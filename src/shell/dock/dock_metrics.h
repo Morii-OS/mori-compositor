@@ -101,6 +101,17 @@ struct DockMetrics {
                 + 2 * kMinimumBackgroundPadding;
     }
 
+    // The largest background an icon size may be stored with. The control's own ceiling
+    // is kLargestBackgroundSize; a file written before the container had a setting of its
+    // own can still hold more, because an icon size outside the control's range once drew
+    // a dock that thick. Reading such a number back is what keeps an upgraded system
+    // showing the dock it showed before, so the ceiling makes room for it rather than
+    // thinning the dock out from under the icons.
+    static int largestBackgroundSize(int iconSize)
+    {
+        return std::max(kLargestBackgroundSize, defaultBackgroundSize(iconSize));
+    }
+
     // What the dock's background measures when nobody has set it: the thickness the
     // icon-derived dock drew, so an upgrade changes no pixel.
     static int defaultBackgroundSize(int iconSize)
