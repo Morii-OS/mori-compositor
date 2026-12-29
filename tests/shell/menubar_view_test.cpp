@@ -8,6 +8,7 @@
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -28,6 +29,7 @@
 #include "render/renderer.h"
 #include "shell/shell.h"
 #include "shell/shell_data.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "shell/menubar/bar_item.h"
 #include "shell/menubar/battery.h"
@@ -398,13 +400,13 @@ TEST_F(MenuBarViewTest, IndicatorsPickTheIcons)
     EXPECT_EQ("recorder", bar->deviceUsage()->applications().front().name);
     EXPECT_TRUE(bar->deviceUsage()->applications().front().microphone);
 
-    bar->menuBar().setControlShown(shell::MenuBar::Control::WiFi, false);
+    bar->menuBar().setControlShown(shell::MenuBar::Control::Network, false);
     bar->menuBar().setControlShown(shell::MenuBar::Control::Sound, false);
     bar->menuBar().setControlShown(shell::MenuBar::Control::Battery, false);
     EXPECT_FALSE(bar->volumeIcon()->isVisible());
     EXPECT_FALSE(bar->networkIcon()->isVisible());
     EXPECT_FALSE(bar->batteryIcon()->isVisible());
-    bar->menuBar().setControlShown(shell::MenuBar::Control::WiFi, true);
+    bar->menuBar().setControlShown(shell::MenuBar::Control::Network, true);
     bar->menuBar().setControlShown(shell::MenuBar::Control::Sound, true);
     EXPECT_TRUE(bar->volumeIcon()->isVisible());
     EXPECT_TRUE(bar->networkIcon()->isVisible());
@@ -463,7 +465,7 @@ TEST_F(MenuBarViewTest, ARightClickOnAControlOffersToRemoveIt)
     key(KEY_DOWN);
     key(KEY_ENTER);
     EXPECT_FALSE(bar->controlMenu()->isOpen());
-    EXPECT_FALSE(bar->menuBar().isControlShown(shell::MenuBar::Control::WiFi));
+    EXPECT_FALSE(bar->menuBar().isControlShown(shell::MenuBar::Control::Network));
     EXPECT_FALSE(bar->networkIcon()->isVisible());
 
     ASSERT_FALSE(bar->menuBar().battery().showPercentage());
@@ -929,6 +931,69 @@ TEST(MenuBarMetricsTest, TheBarsNumbersAreOneSystem)
         // sized against a 16 px mark, so it lands whole wherever a mark does.
         EXPECT_TRUE(M::isWholeDevicePixel(M::indicatorSize(scale), scale)) << scale;
     }
+}
+
+TEST(MenuBarMetricsTest, TheCornerRadiusIsOneNumberFittedToWhatItRounds)
+{
+    using M = shell::MenuBarMetrics;
+    // The slider's own ends.
+    EXPECT_EQ(0, M::kMinCornerRadius);
+    EXPECT_EQ(20, M::kMaxCornerRadius);
+    EXPECT_EQ(7, M::clampCornerRadius(7));
+    EXPECT_EQ(M::kMinCornerRadius, M::clampCornerRadius(-5));
+    EXPECT_EQ(M::kMaxCornerRadius, M::clampCornerRadius(999));
+
+    // A plate cannot be rounder than half of itself, so a slider at its far end
+    // still draws the band's tallest honest capsule rather than a shape that stops
+    // following the number.
+    EXPECT_DOUBLE_EQ(12, M::fittedRadius(M::kMaxCornerRadius, M::plateHeight()));
+    EXPECT_DOUBLE_EQ(8, M::fittedRadius(8, M::plateHeight()));
+    // The number 1.3 drew its plates with is unchanged by this - the default theme
+    // radius survives the trip through the fitter whole, so upgrading moves no
+    // pixel until the setting is touched.
+    EXPECT_DOUBLE_EQ(ui::Theme::light().smallRadius,
+                     M::fittedRadius(ui::Theme::light().smallRadius, M::plateHeight()));
+    // Never negative, whatever a file holds.
+    EXPECT_DOUBLE_EQ(0, M::fittedRadius(-30, M::plateHeight()));
+    EXPECT_DOUBLE_EQ(0, M::fittedRadius(10, 0));
+}
+
+TEST_F(MenuBarViewTest, TheMenuBarSettingRoundsTheBarAndWhatHangsFromIt)
+{
+    using Component = shell::ShellComponent;
+    // Untouched, the bar is what 1.3 drew: the theme's small radius, and no menu
+    // override in the shell's style at all.
+    EXPECT_FALSE(bar->menuBar().hasCornerRadius());
+    EXPECT_DOUBLE_EQ(ui::Theme::current().smallRadius, bar->cornerRadius());
+    EXPECT_EQ(std::nullopt, shell::menuCornerRadius());
+    EXPECT_NEAR(10, shell::componentRadius(Component::MenubarPanel, 10), 1e-9);
+
+    bar->menuBar().setCornerRadius(3);
+    EXPECT_TRUE(bar->menuBar().hasCornerRadius());
+    EXPECT_EQ(3, bar->menuBar().cornerRadius());
+    EXPECT_DOUBLE_EQ(3, bar->cornerRadius());
+    // The plates are the bar's own number, and the panels and the Control Center -
+    // which are drawn by other components asking the shell's style - are the same
+    // number, so the bar and what opens from it have one corner.
+    EXPECT_EQ(3, shell::menuCornerRadius());
+    EXPECT_NEAR(3, shell::componentRadius(Component::MenubarPanel, 10), 1e-9);
+    EXPECT_NEAR(3, shell::componentRadius(Component::ControlCenter, 12), 1e-9);
+    // The dock and its tooltip are not part of the top menu and keep their own.
+    EXPECT_NEAR(10, shell::componentRadius(Component::DockTooltip, 10), 1e-9);
+    EXPECT_NEAR(10, shell::componentRadius(Component::Osd, 10), 1e-9);
+
+    // A change of style is what the panels cache, so they are asked to restate it.
+    const uint64_t before = shell::shellStyleGeneration();
+    bar->menuBar().setCornerRadius(3);
+    EXPECT_EQ(before, shell::shellStyleGeneration());
+    bar->menuBar().setCornerRadius(11);
+    EXPECT_GT(shell::shellStyleGeneration(), before);
+
+    // The ends of the slider, and past them.
+    bar->menuBar().setCornerRadius(0);
+    EXPECT_DOUBLE_EQ(0, bar->cornerRadius());
+    bar->menuBar().setCornerRadius(60);
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxCornerRadius), bar->menuBar().cornerRadius());
 }
 
 class FakeLevelPopup final : public shell::MenuBarLevelPopup

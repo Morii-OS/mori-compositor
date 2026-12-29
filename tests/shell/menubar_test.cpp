@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include <algorithm>
+#include <optional>
 #include <tuple>
 
 #include <gtest/gtest.h>
@@ -22,6 +23,7 @@
 #include "shell/menubar/gtk_menu.h"
 #include "shell/menubar/mpris.h"
 #include "shell/menubar/menu_bar.h"
+#include "shell/menubar/menubar_metrics.h"
 #include "shell/menubar/status_notifier_watcher.h"
 #include "shell/menubar/system_tray_model.h"
 #include "shell/menubar/vpn_notifier.h"
@@ -826,7 +828,7 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
     settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setControlShown",
                   std::string("battery"), false);
     EXPECT_FALSE(menuBar.isControlShown(shell::MenuBar::Control::Battery));
-    EXPECT_TRUE(menuBar.isControlShown(shell::MenuBar::Control::WiFi));
+    EXPECT_TRUE(menuBar.isControlShown(shell::MenuBar::Control::Network));
     EXPECT_FALSE(menuBar.isControlShown(shell::MenuBar::Control::Bluetooth));
     settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setControlShown",
                   std::string("bluetooth"), true);
@@ -857,6 +859,79 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
 
     const std::string xml = settings.introspect("org.cutefish.MenuBar", "/MenuBar");
     EXPECT_NE(xml.find("name=\"batteryPercentage\""), std::string::npos);
+}
+
+// The set of indicators Settings ▸ Menu ▸ Menu Bar Items offers, and what each one
+// answers to. A control with no name cannot be turned off and a control with no key
+// cannot stay off across a session, so the table is what the release ships: a row
+// missing here is a row missing from the desktop.
+TEST(MenuBarTest, EveryMenuItemHasANameAKeyAndAPlaceInTheBar)
+{
+    using Control = shell::MenuBar::Control;
+    struct Expected
+    {
+        Control control;
+        const char *name;
+        const char *key;
+        bool shown;
+    };
+    const Expected expected[] {
+            {Control::Network, "network", "MenuBar/ShowWiFi", true},
+            {Control::Sound, "sound", "MenuBar/ShowSound", true},
+            {Control::Battery, "battery", "MenuBar/ShowBattery", true},
+            {Control::Bluetooth, "bluetooth", "MenuBar/ShowBluetooth", false},
+            {Control::Clock, "clock", "MenuBar/ShowClock", true},
+            {Control::Notifications, "notifications", "MenuBar/ShowNotifications", true},
+            {Control::Status, "status", "MenuBar/ShowStatus", true},
+            {Control::NetworkSpeed, "network-speed", "MenuBar/ShowNetworkSpeed", false},
+            {Control::Brightness, "brightness", "MenuBar/ShowBrightness", false},
+            {Control::Theme, "theme", "MenuBar/ShowTheme", false},
+    };
+    ASSERT_EQ(std::size(expected), std::size_t(shell::MenuBar::kControlCount));
+    for (const auto &row : expected) {
+        EXPECT_EQ(std::string(row.name), shell::MenuBar::controlName(row.control)) << row.name;
+        EXPECT_EQ(std::string(row.key), shell::MenuBar::controlKey(row.control)) << row.name;
+        EXPECT_EQ(row.shown, shell::MenuBar::controlShownByDefault(row.control)) << row.name;
+        EXPECT_EQ(row.control, shell::MenuBar::controlFromName(row.name).value_or(Control::Network)) << row.name;
+    }
+    // 1.2 and 1.3 called the network menu "wifi"; an older Settings still reaches it.
+    EXPECT_EQ(Control::Network, shell::MenuBar::controlFromName("wifi").value_or(Control::Sound));
+    EXPECT_EQ(std::nullopt, shell::MenuBar::controlFromName("nonsense"));
+}
+
+// The corner radius is a whole number of logical pixels, kept in the bar's own file,
+// and a file that says otherwise is pulled back into the slider's range rather than
+// drawn as it was written.
+TEST(MenuBarTest, TheCornerRadiusIsKeptAndClamped)
+{
+    test::TemporaryDirectory directory;
+    shell::MenuBar menuBar(sessionBus(), nullptr, nullptr, directory.filePath("shell.conf"));
+    EXPECT_FALSE(menuBar.hasCornerRadius());
+
+    int changes = 0;
+    auto radiusChanged = menuBar.radiusChanged.connect([&] { ++changes; });
+    menuBar.setCornerRadius(14);
+    EXPECT_TRUE(menuBar.hasCornerRadius());
+    EXPECT_EQ(14, menuBar.cornerRadius());
+    EXPECT_EQ(1, changes);
+    // The same number again is not a change the bar has to answer.
+    menuBar.setCornerRadius(14);
+    EXPECT_EQ(1, changes);
+    // Past the slider is the end of the slider.
+    menuBar.setCornerRadius(200);
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxCornerRadius), menuBar.cornerRadius());
+    menuBar.setCornerRadius(-9);
+    EXPECT_EQ(0, menuBar.cornerRadius());
+    EXPECT_EQ(3, changes);
+
+    shell::waitForFileThread();
+    base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_EQ(0, saved.intValue("MenuBar/CornerRadius", -1));
+
+    directory.write("shell.conf", "[MenuBar]\nCornerRadius=9999\n");
+    shell::MenuBar reloaded(sessionBus(), nullptr, nullptr, directory.filePath("shell.conf"));
+    ASSERT_TRUE(test::runUntil([&] { return reloaded.hasCornerRadius(); }));
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxCornerRadius), reloaded.cornerRadius());
 }
 
 TEST(MenuBarTest, ReadsTheBackgroundFromItsFile)

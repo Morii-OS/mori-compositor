@@ -20,6 +20,7 @@
 #include "base/locale.h"
 #include "core/main_loop.h"
 #include "cutefish/powerprofiles/power_profiles.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "shell/menubar/clock_format.h"
 #include "shell/menubar/device_usage.h"
@@ -174,7 +175,7 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
     };
     m_volume = statusIcon("volume", Panel::Volume, MenuBar::Control::Sound);
     m_bluetooth = statusIcon("bluetooth", Panel::Bluetooth, MenuBar::Control::Bluetooth);
-    m_network = statusIcon("network", Panel::Network, MenuBar::Control::WiFi);
+    m_network = statusIcon("network", Panel::Network, MenuBar::Control::Network);
     m_battery = statusIcon("battery", Panel::Battery, MenuBar::Control::Battery);
     m_battery->setIconWidth(MenuBarMetrics::batteryIconWidth());
     m_control = statusIcon("control", Panel::ControlCenter, std::nullopt);
@@ -209,12 +210,22 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
         updateLook();
         updatePlateBlur();
     }));
+    // Every plate, the bar's background and the lens under a lit item take the same
+    // radius, so the whole bar is asked to draw again - which is what a change of
+    // the bar's own look already does.
+    m_subscriptions.push_back(m_menuBar->radiusChanged.connect([this] {
+        applyMenuCornerRadius();
+        updateLook();
+        updatePlateBlur();
+    }));
+    m_subscriptions.push_back(m_menuBar->darkModeChanged.connect([this] { updateLook(); }));
     m_subscriptions.push_back(m_backdrop->changed.connect([this] { updateLook(); }));
     if (bus)
         setDeviceUsage(DeviceUsage::create(&m_shell->tasks()));
     m_subscriptions.push_back(m_shell->outputsChanged.connect([this] { updateGeometry(); }));
     m_subscriptions.push_back(m_window->mappedChanged.connect([this] { updateLook(); }));
 
+    applyMenuCornerRadius();
     updateGeometry();
     updateBattery();
     updateIndicators();
@@ -231,6 +242,9 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
 
 MenuBarWindow::~MenuBarWindow()
 {
+    // The surfaces that hang from the bar outlive this one by a frame or two; left
+    // set, the number would keep styling a shell with no menu bar.
+    setMenuCornerRadius(std::nullopt);
     setLevelPopup(nullptr);
     if (m_controlMenu) {
         m_controlMenu->onClosed = nullptr;
@@ -286,6 +300,21 @@ void MenuBarWindow::setWallpaper(Wallpaper *wallpaper)
 bool MenuBarWindow::lightContents() const
 {
     return m_lightContents;
+}
+
+void MenuBarWindow::applyMenuCornerRadius()
+{
+    setMenuCornerRadius(m_menuBar->hasCornerRadius() ? std::optional<int>(m_menuBar->cornerRadius())
+                                                     : std::nullopt);
+}
+
+double MenuBarWindow::cornerRadius() const
+{
+    // Unset is not zero: an upgrade from 1.3 must draw the corners it drew before,
+    // and a slider the user never moved is not a decision to go square.
+    if (!m_menuBar->hasCornerRadius())
+        return ui::Theme::current().smallRadius;
+    return double(m_menuBar->cornerRadius());
 }
 
 bool MenuBarWindow::panelOpen() const
@@ -384,7 +413,7 @@ void MenuBarWindow::updatePlateBlur()
         m_window->setBackgroundBlur(base::Rect(), 0);
         return;
     }
-    const double radius = ui::Theme::current().smallRadius;
+    const double radius = MenuBarMetrics::fittedRadius(cornerRadius(), plate.height);
     const int left = int(std::floor(plate.x));
     const int top = int(std::floor(plate.y));
     const base::Rect rect(left, top, int(std::ceil(plate.x + plate.width)) - left,
@@ -425,7 +454,7 @@ void MenuBarWindow::updateIndicators()
     m_volume->setIconName(audio.hasSink && !audio.muted ? volumeIcon : "audio-volume-muted-symbolic");
 
     m_network->showNetwork(m_indicators ? m_indicators->network() : MenuBarIndicators::Network());
-    if (!m_menuBar->isControlShown(MenuBar::Control::WiFi))
+    if (!m_menuBar->isControlShown(MenuBar::Control::Network))
         m_network->setVisible(false);
     m_bluetooth->showBluetooth(m_indicators ? m_indicators->bluetooth() : MenuBarIndicators::Bluetooth());
     if (!m_menuBar->isControlShown(MenuBar::Control::Bluetooth))
@@ -476,12 +505,16 @@ void MenuBarWindow::layoutRow()
     };
     preferred(m_recording, m_recording->preferredWidth());
     preferred(m_agentControl, m_agentControl->preferredWidth());
-    m_statusItems->setVisible(m_statusItems->count() > 0);
+    // The status control covers both places an application puts its own mark in the
+    // bar: the Mori status-item protocol and the StatusNotifier tray.
+    const bool statusShown = m_menuBar->isControlShown(MenuBar::Control::Status);
+    m_statusItems->setVisible(statusShown && m_statusItems->count() > 0);
     preferred(m_statusItems, m_statusItems->preferredWidth());
-    m_tray->setVisible(m_tray->count() > 0);
+    m_tray->setVisible(statusShown && m_tray->count() > 0);
     preferred(m_tray, m_tray->preferredWidth());
     for (StatusIcon *icon : {m_volume, m_bluetooth, m_network, m_battery, m_control})
         preferred(icon, icon->preferredWidth());
+    m_clock->setVisible(m_menuBar->isControlShown(MenuBar::Control::Clock));
     preferred(m_clock, m_clock->preferredWidth());
     m_root->requestLayout();
 }

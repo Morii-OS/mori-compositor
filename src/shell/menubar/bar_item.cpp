@@ -25,6 +25,11 @@ ui::Color BarContext::menuTextColor() const
                            : ui::Color::rgb(MenuBarMetrics::kMenuInkOnLightGround);
 }
 
+double BarContext::cornerRadius() const
+{
+    return ui::Theme::current().smallRadius;
+}
+
 static double anchorCentre(double length)
 {
     const int whole = int(length);
@@ -124,7 +129,12 @@ void BarItem::paint(ui::Painter &painter)
     const ui::RectF plate = plateRect();
     if (plate.width <= 0 || plate.height <= 0)
         return;
-    painter.drawRoundedRect(plate, {ui::Theme::current().smallRadius, 0, ui::Corners::Circular}, plateColor());
+    // The bar's own radius, fitted to the plate: what Settings ▸ Menu chose and what
+    // the blur under the plate is asked for are the same number, so a lit item's
+    // fill and its lens end on the same curve.
+    painter.drawRoundedRect(plate, {MenuBarMetrics::fittedRadius(m_bar->cornerRadius(), plate.height), 0,
+                                    ui::Corners::Circular},
+                            plateColor());
 }
 
 void BarItem::pointerEnter()

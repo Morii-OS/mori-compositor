@@ -134,6 +134,35 @@ struct MenuBarMetrics {
     // rather than hanging off it.
     static constexpr double brandCellWidth() { return markCellWidth(); }
 
+    // --- The corner radius ---
+
+    // Settings ▸ Menu offers one number for the bar's own corners, the plates its
+    // items light, and the menus and panels that hang from it. The slider runs
+    // this wide: below the minimum a corner is square, which is a look some
+    // people want; above the maximum a 32 px band and a 24 px plate are rounder
+    // than they can be, so the extra is a number that does nothing.
+    static constexpr int kMinCornerRadius = 0;
+    static constexpr int kMaxCornerRadius = 20;
+
+    // What a setting outside the slider's range is pulled to. A number read from
+    // shell.conf is clamped rather than dropped: another program may have written
+    // the file, and a bar that refuses to draw is worse than a bar that draws the
+    // nearest thing it was asked for. Whole logical pixels, because a corner that
+    // lands between device pixels is soft in a way no one chose.
+    static int clampCornerRadius(int radius)
+    {
+        return std::clamp(radius, kMinCornerRadius, kMaxCornerRadius);
+    }
+    // A surface cannot be rounder than half its narrower side: past that the
+    // corners meet and the drawn shape stops following the number. Both the fill
+    // and the blur are asked for this, so a plate and its blurred lens agree. The
+    // setting's own range is applied first, so a number from another program fits
+    // the surface it lands on rather than swallowing it whole.
+    static double fittedRadius(double radius, double shorterSide)
+    {
+        return std::min(double(clampCornerRadius(int(std::lround(radius)))), std::max(0.0, shorterSide) / 2.0);
+    }
+
     // --- The plate ---
 
     // A lit item's plate. It is centred in the item's cell horizontally, so the

@@ -14,6 +14,7 @@ namespace cutefish::shell {
 
 static ShellStyle s_style;
 static uint64_t s_generation = 0;
+static std::optional<int> s_menuCornerRadius;
 
 static const ComponentStyle &componentStyle(ShellComponent component)
 {
@@ -45,6 +46,21 @@ void setShellStyle(const ShellStyle &style)
 {
     s_style = style;
     ++s_generation;
+}
+
+void setMenuCornerRadius(std::optional<int> radius)
+{
+    if (radius == s_menuCornerRadius)
+        return;
+    s_menuCornerRadius = radius;
+    // The same reason as a new look pack: what a component cached from the style has
+    // to be asked again.
+    ++s_generation;
+}
+
+std::optional<int> menuCornerRadius()
+{
+    return s_menuCornerRadius;
 }
 
 uint64_t shellStyleGeneration()
@@ -110,6 +126,12 @@ render::GlassRim glassRim(RimStyle style)
 
 double componentRadius(ShellComponent component, double builtIn)
 {
+    // The menu's own corners first: a person who set a radius in Settings ▸ Menu
+    // chose it for the bar and for everything that hangs from it, which is the
+    // Control Center and the status panels as much as the plates in the band. The
+    // dock, its tooltip and the OSD keep the look's numbers.
+    if (s_menuCornerRadius && (component == ShellComponent::MenubarPanel || component == ShellComponent::ControlCenter))
+        return double(*s_menuCornerRadius);
     // Whole pixels, as the window's blur takes them, so insets keep in step.
     if (const std::optional<double> radius = componentStyle(component).radius)
         return std::round(*radius);

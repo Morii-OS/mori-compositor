@@ -6,6 +6,7 @@
 #define CUTEFISH_SHELL_SHELL_STYLE_H_
 
 #include <cstdint>
+#include <optional>
 
 #include "core/look.h"
 #include "render/glass.h"
@@ -35,6 +36,16 @@ render::GlassParams moduleGlass(const render::GlassParams &builtIn, bool dark);
 render::GlassParams mediaGlass(const render::GlassParams &builtIn, bool dark);
 render::GlassRim glassRim(RimStyle style);
 double componentRadius(ShellComponent component, double builtIn);
+
+// The corner radius Settings ▸ Menu chose for the bar and for the menus and panels
+// that hang from it. Unset, a component keeps the look's number or its built-in one.
+//
+// It lives here rather than on the bar because the surfaces it governs are not the
+// bar's own: they belong to whoever draws them, and they all ask componentRadius().
+// Setting it counts as a change of style, so a panel that cached the old radius
+// restates it.
+void setMenuCornerRadius(std::optional<int> radius);
+std::optional<int> menuCornerRadius();
 
 } // namespace cutefish::shell
 

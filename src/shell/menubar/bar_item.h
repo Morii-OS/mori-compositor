@@ -32,6 +32,11 @@ public:
     virtual ~BarContext() = default;
 
     virtual bool lightContents() const = 0;
+    // The corner radius of this bar's plates and of what hangs from it. A bar that
+    // is not the session's menu bar - the unlock screen's strip - has no Menu
+    // settings of its own and keeps the theme's small radius, which is the number
+    // the shipped bar drew with.
+    virtual double cornerRadius() const;
     ui::Color textColor() const;
     ui::Color menuTextColor() const;
     virtual void platePainted() {}

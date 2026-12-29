@@ -84,6 +84,10 @@ public:
     ClockItem *clock() const { return m_clock; }
     ui::Menu *controlMenu() const { return m_controlMenu.get(); }
     bool lightContents() const override;
+    // The radius Settings ▸ Menu chose, or the theme's small radius while that
+    // setting is untouched. Every plate, the bar's own background and the blur under
+    // them are asked for this one number.
+    double cornerRadius() const override;
     ui::Color fill() const { return m_fill; }
     bool panelOpen() const;
     void platePainted() override;
@@ -93,6 +97,9 @@ private:
     class Root;
 
     void updateGeometry();
+    // Hands the radius to the surfaces that hang from the bar, which ask the shell's
+    // style rather than the bar.
+    void applyMenuCornerRadius();
     void updateLook();
     void updateIndicators();
     void updateBattery();
