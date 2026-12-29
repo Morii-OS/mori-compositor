@@ -16,6 +16,8 @@
 #include "shell/common/file_thread.h"
 #include "shell/common/task_manager.h"
 #include "shell/dock/dock.h"
+#include "shell/dock/dock_metrics.h"
+#include "shell/dock/dock_settings.h"
 #include "shell_test_util.h"
 #include "temporary_directory.h"
 #include "ui/theme.h"
@@ -568,4 +570,279 @@ TEST_F(DockTest, WatchesOnlyVolumesThatCanHoldATrash)
     EXPECT_FALSE(state.entries.contains(runtime));
     EXPECT_TRUE(state.entries.contains(stick));
     EXPECT_TRUE(state.entries.contains(data));
+}
+
+// The two dock sizes are separate settings: Dock/IconSize is what an icon measures,
+// Dock/BackgroundSize is what the rounded container measures. Neither is derived from the
+// other at run time, and setting one leaves the other's number - in memory and in the
+// file - exactly where it was.
+TEST_F(DockTest, TheIconSizeAndTheBackgroundSizeAreIndependent)
+{
+    start("[Dock]\nPinned=files\nIconSize=54\nBackgroundSize=120\n");
+    ASSERT_TRUE(dock->registerService());
+    shell::waitForFileThread();
+    ASSERT_EQ(54, dock->settings().iconSize());
+    ASSERT_EQ(120, dock->settings().backgroundSize());
+
+    int iconChanges = 0;
+    int backgroundChanges = 0;
+    const base::Subscription icons = dock->settings().iconSizeChanged.connect([&] { ++iconChanges; });
+    const base::Subscription backgrounds =
+            dock->settings().backgroundSizeChanged.connect([&] { ++backgroundChanges; });
+
+    const auto stored = [&] {
+        // Both setters save on a debounce, so the number a person stopped on is what
+        // lands in the file; the wait lets that timer go off before the file is read.
+        test::runFor(std::chrono::milliseconds(400));
+        shell::waitForFileThread();
+        base::Settings saved(directory.filePath("shell.conf"));
+        return std::pair<int64_t, int64_t>(saved.intValue("Dock/IconSize", -1),
+                                           saved.intValue("Dock/BackgroundSize", -1));
+    };
+    ASSERT_EQ((std::pair<int64_t, int64_t>{54, 120}), stored());
+
+    // 1. Icons raised, background held: the container keeps its own number and the
+    // thickness it is drawn at, and only the icon key moves.
+    dock->settings().setIconSize(96);
+    EXPECT_EQ(120, dock->settings().backgroundSize());
+    EXPECT_EQ(120, shell::DockMetrics::forSizes(96, 120).thickness());
+    EXPECT_EQ(1, iconChanges);
+    EXPECT_EQ(0, backgroundChanges);
+    EXPECT_EQ((std::pair<int64_t, int64_t>{96, 120}), stored());
+
+    // 2. Icons lowered, background held.
+    dock->settings().setIconSize(36);
+    EXPECT_EQ(120, dock->settings().backgroundSize());
+    EXPECT_EQ(120, shell::DockMetrics::forSizes(36, 120).thickness());
+    EXPECT_EQ(2, iconChanges);
+    EXPECT_EQ(0, backgroundChanges);
+    EXPECT_EQ((std::pair<int64_t, int64_t>{36, 120}), stored());
+
+    // 3. Background raised, icons held. The container thickens and no icon is rescaled.
+    dock->settings().setBackgroundSize(180);
+    EXPECT_EQ(36, dock->settings().iconSize());
+    EXPECT_EQ(180, dock->settings().backgroundSize());
+    const shell::DockMetrics thin = shell::DockMetrics::forSizes(36, 120);
+    const shell::DockMetrics thick = shell::DockMetrics::forSizes(36, 180);
+    EXPECT_EQ(180, thick.thickness());
+    EXPECT_EQ(thin.iconSize, thick.iconSize);
+    EXPECT_EQ(thin.iconGap, thick.iconGap);
+    EXPECT_EQ(thin.dotSize, thick.dotSize);
+    EXPECT_EQ(thin.dotGap, thick.dotGap);
+    EXPECT_EQ(2, iconChanges);
+    EXPECT_EQ(1, backgroundChanges);
+    EXPECT_EQ((std::pair<int64_t, int64_t>{36, 180}), stored());
+
+    // 4. Background lowered, icons held.
+    dock->settings().setBackgroundSize(70);
+    EXPECT_EQ(36, dock->settings().iconSize());
+    EXPECT_EQ(70, shell::DockMetrics::forSizes(36, 70).thickness());
+    EXPECT_EQ(2, iconChanges);
+    EXPECT_EQ(2, backgroundChanges);
+    EXPECT_EQ((std::pair<int64_t, int64_t>{36, 70}), stored());
+
+    // 5. Both moved one after the other, each to its own number.
+    dock->settings().setIconSize(64);
+    dock->settings().setBackgroundSize(150);
+    EXPECT_EQ(64, dock->settings().iconSize());
+    EXPECT_EQ(150, dock->settings().backgroundSize());
+    EXPECT_EQ(150, shell::DockMetrics::forSizes(64, 150).thickness());
+    EXPECT_EQ(3, iconChanges);
+    EXPECT_EQ(3, backgroundChanges);
+    EXPECT_EQ((std::pair<int64_t, int64_t>{64, 150}), stored());
+}
+
+// 6. A restarted shell reads both numbers back. A reboot reads the same file off the same
+// disk, which is what the installed VM check covers.
+TEST_F(DockTest, BothDockSizesComeBackAfterTheShellRestarts)
+{
+    start("[Dock]\nPinned=files\nIconSize=54\nBackgroundSize=86\n");
+    dock->settings().setIconSize(90);
+    dock->settings().setBackgroundSize(200);
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    base::Settings saved(directory.filePath("shell.conf"));
+    ASSERT_EQ(90, saved.intValue("Dock/IconSize", -1));
+    ASSERT_EQ(200, saved.intValue("Dock/BackgroundSize", -1));
+
+    start();
+    EXPECT_EQ(90, dock->settings().iconSize());
+    EXPECT_EQ(200, dock->settings().backgroundSize());
+    EXPECT_EQ(200, shell::DockMetrics::forSizes(90, dock->settings().backgroundSize()).thickness());
+}
+
+// A config written before the container had its own key drew a dock as thick as its icon
+// row needed. Upgrading must not move a pixel of that dock, so the missing key is filled
+// in with the size the icons already produced, then stored as itself.
+TEST_F(DockTest, AFileFromBeforeTheBackgroundSizeKeepsItsDock)
+{
+    start("[Dock]\nPinned=files\nIconSize=70\n");
+    shell::waitForFileThread();
+    const shell::DockMetrics legacy = shell::DockMetrics::forIconSize(70);
+    EXPECT_EQ(legacy.thickness(), dock->settings().backgroundSize());
+
+    const shell::DockMetrics now = shell::DockMetrics::forSizes(70, dock->settings().backgroundSize());
+    EXPECT_EQ(legacy.thickness(), now.thickness());
+    EXPECT_EQ(legacy.edgePadding, now.edgePadding);
+    EXPECT_EQ(legacy.outerPadding, now.outerPadding);
+    EXPECT_EQ(legacy.lengthPadding, now.lengthPadding);
+    EXPECT_EQ(legacy.iconGap, now.iconGap);
+    EXPECT_EQ(legacy.dotSize, now.dotSize);
+    EXPECT_EQ(legacy.dotGap, now.dotGap);
+
+    EXPECT_EQ(legacy.thickness(), base::Settings(directory.filePath("shell.conf")).intValue("Dock/BackgroundSize", -1));
+    // and from then on the two are moved apart
+    dock->settings().setIconSize(110);
+    EXPECT_EQ(legacy.thickness(), dock->settings().backgroundSize());
+
+    // An icon size the control cannot name drew a container larger than the control's own
+    // ceiling. Such a file keeps the dock it had: the ceiling belongs to the icons, so the
+    // stored number is read back whole instead of the container being cut down around them.
+    const int oversized = 200;
+    start("[Dock]\nPinned=files\nIconSize=" + std::to_string(oversized) + "\n");
+    shell::waitForFileThread();
+    const shell::DockMetrics huge = shell::DockMetrics::forIconSize(oversized);
+    EXPECT_GT(huge.thickness(), shell::DockSettings::kLargestBackgroundSize);
+    EXPECT_EQ(huge.thickness(), dock->settings().backgroundSize());
+    EXPECT_EQ(huge.thickness(), base::Settings(directory.filePath("shell.conf")).intValue("Dock/BackgroundSize", -1));
+    const shell::DockMetrics drawn = shell::DockMetrics::forSizes(oversized, dock->settings().backgroundSize());
+    EXPECT_EQ(huge.thickness(), drawn.thickness());
+    EXPECT_EQ(huge.edgePadding, drawn.edgePadding);
+    EXPECT_EQ(huge.outerPadding, drawn.outerPadding);
+    EXPECT_EQ(huge.lengthPadding, drawn.lengthPadding);
+}
+
+// The container has a range of its own, and a floor that belongs to the drawing rather
+// than to the stored value: a background thinner than the icon row is never allowed to
+// clip the icons, and the number a person set is still what the file holds.
+TEST_F(DockTest, TheBackgroundSizeHasARangeAndAFloorThatDoesNotClip)
+{
+    start("[Dock]\nPinned=files\nIconSize=54\nBackgroundSize=999\n");
+    EXPECT_EQ(shell::DockSettings::kLargestBackgroundSize, dock->settings().backgroundSize());
+    start("[Dock]\nPinned=files\nIconSize=54\nBackgroundSize=2\n");
+    EXPECT_EQ(shell::DockSettings::kSmallestBackgroundSize, dock->settings().backgroundSize());
+
+    dock->settings().setBackgroundSize(500);
+    EXPECT_EQ(shell::DockSettings::kLargestBackgroundSize, dock->settings().backgroundSize());
+    dock->settings().setBackgroundSize(0);
+    EXPECT_EQ(shell::DockSettings::kSmallestBackgroundSize, dock->settings().backgroundSize());
+
+    dock->settings().setIconSize(shell::DockMetrics::kLargestIconSize);
+    dock->settings().setBackgroundSize(shell::DockSettings::kSmallestBackgroundSize);
+    EXPECT_EQ(shell::DockSettings::kSmallestBackgroundSize, dock->settings().backgroundSize());
+    const shell::DockMetrics metrics =
+            shell::DockMetrics::forSizes(shell::DockMetrics::kLargestIconSize,
+                                         shell::DockSettings::kSmallestBackgroundSize);
+    EXPECT_EQ(shell::DockMetrics::kLargestIconSize, metrics.iconSize);
+    EXPECT_EQ(shell::DockMetrics::minimumBackgroundSize(shell::DockMetrics::kLargestIconSize), metrics.thickness());
+    EXPECT_GE(metrics.thickness(), shell::DockMetrics::minimumBackgroundSize(metrics.iconSize));
+    // The write is debounced, so the loop has to run before the file holds it.
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    EXPECT_EQ(shell::DockSettings::kSmallestBackgroundSize,
+              base::Settings(directory.filePath("shell.conf")).intValue("Dock/BackgroundSize", -1));
+}
+
+// The setting belongs to the same D-Bus service the rest of the dock answers to, so any
+// front end - Settings, a script, a shortcut - can drive it, and driving it never touches
+// the icon size.
+TEST_F(DockTest, TheBackgroundSizeIsSetOverTheDockService)
+{
+    start("[Dock]\nPinned=files\nIconSize=54\nBackgroundSize=86\n");
+    ASSERT_TRUE(dock->registerService());
+
+    int iconChanges = 0;
+    int backgroundChanges = 0;
+    const base::Subscription icons = dock->settings().iconSizeChanged.connect([&] { ++iconChanges; });
+    const base::Subscription backgrounds =
+            dock->settings().backgroundSizeChanged.connect([&] { ++backgroundChanges; });
+
+    test::DBusTestClient client;
+    client.call("org.cutefish.Dock", "/Dock", "org.cutefish.Dock", "setBackgroundSize", int32_t(140));
+    EXPECT_EQ(140, dock->settings().backgroundSize());
+    EXPECT_EQ(54, dock->settings().iconSize());
+    EXPECT_EQ(1, backgroundChanges);
+    EXPECT_EQ(0, iconChanges);
+
+    const std::string xml = client.introspect("org.cutefish.Dock", "/Dock");
+    EXPECT_NE(xml.find("name=\"backgroundSize\""), std::string::npos);
+    EXPECT_NE(xml.find("setBackgroundSize"), std::string::npos);
+
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_EQ(140, saved.intValue("Dock/BackgroundSize", -1));
+    EXPECT_EQ(54, saved.intValue("Dock/IconSize", -1));
+
+    // The other way round: the icon size over the same service leaves the container.
+    client.call("org.cutefish.Dock", "/Dock", "org.cutefish.Dock", "setIconSize", int32_t(72));
+    EXPECT_EQ(72, dock->settings().iconSize());
+    EXPECT_EQ(140, dock->settings().backgroundSize());
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    base::Settings back(directory.filePath("shell.conf"));
+    EXPECT_EQ(72, back.intValue("Dock/IconSize", -1));
+    EXPECT_EQ(140, back.intValue("Dock/BackgroundSize", -1));
+}
+
+// The whole of what the two controls can ask for, checked apart from any window: an icon
+// size never changes the container it sits in, and a container never rescales an icon.
+TEST(DockMetricsTest, IconSizesLeaveTheContainerSizeWhereTheBackgroundPutIt)
+{
+    // 200 is above the floor every icon size in the control's range can reach, so the
+    // container is drawn exactly at the number it was set to.
+    const int background = 200;
+    const shell::DockMetrics first = shell::DockMetrics::forSizes(shell::DockMetrics::kSmallestIconSize, background);
+    for (int iconSize = shell::DockMetrics::kSmallestIconSize; iconSize <= shell::DockMetrics::kLargestIconSize;
+         ++iconSize) {
+        const shell::DockMetrics metrics = shell::DockMetrics::forSizes(iconSize, background);
+        EXPECT_EQ(background, metrics.thickness()) << "icon size " << iconSize;
+        EXPECT_EQ(first.lengthPadding, metrics.lengthPadding) << "icon size " << iconSize;
+        EXPECT_EQ(iconSize, metrics.iconSize);
+        // Room for the icon row, its dots and one pixel either side: never clipped.
+        EXPECT_GE(metrics.thickness(), shell::DockMetrics::minimumBackgroundSize(iconSize))
+                << "icon size " << iconSize;
+    }
+}
+
+TEST(DockMetricsTest, BackgroundSizesLeaveTheIconsWhereTheIconSizePutThem)
+{
+    const int iconSize = 64;
+    const shell::DockMetrics first = shell::DockMetrics::forIconSize(iconSize);
+    for (int background = shell::DockMetrics::kSmallestBackgroundSize;
+         background <= shell::DockSettings::kLargestBackgroundSize; ++background) {
+        const shell::DockMetrics metrics = shell::DockMetrics::forSizes(iconSize, background);
+        EXPECT_EQ(iconSize, metrics.iconSize) << "background " << background;
+        EXPECT_EQ(first.iconGap, metrics.iconGap) << "background " << background;
+        EXPECT_EQ(first.pitch(), metrics.pitch()) << "background " << background;
+        EXPECT_EQ(first.dotSize, metrics.dotSize) << "background " << background;
+        EXPECT_EQ(first.dotGap, metrics.dotGap) << "background " << background;
+        EXPECT_EQ(first.bounceHeight(), metrics.bounceHeight()) << "background " << background;
+        // A background thinner than the row is drawn at the row's own floor, so that the
+        // icons and their dots keep their pixels instead of being clipped. Everything at
+        // or above the floor is drawn at exactly the number that was set.
+        const int drawn = std::max(background, shell::DockMetrics::minimumBackgroundSize(iconSize));
+        EXPECT_EQ(drawn, metrics.thickness()) << "background " << background;
+        EXPECT_LE(shell::DockMetrics::kMinimumBackgroundPadding, metrics.edgePadding)
+                << "background " << background;
+        EXPECT_LE(shell::DockMetrics::kMinimumBackgroundPadding, metrics.outerPadding)
+                << "background " << background;
+    }
+}
+
+// The point of the migration: a system that never chose a background keeps drawing the
+// dock it has always drawn, for every icon size either control can name and beyond it.
+TEST(DockMetricsTest, TheDefaultBackgroundReproducesTheIconDerivedDock)
+{
+    for (int iconSize = 8; iconSize <= 220; ++iconSize) {
+        const shell::DockMetrics legacy = shell::DockMetrics::forIconSize(iconSize);
+        const shell::DockMetrics current =
+                shell::DockMetrics::forSizes(iconSize, shell::DockMetrics::defaultBackgroundSize(iconSize));
+        EXPECT_EQ(legacy.thickness(), current.thickness()) << "icon size " << iconSize;
+        EXPECT_EQ(legacy.edgePadding, current.edgePadding) << "icon size " << iconSize;
+        EXPECT_EQ(legacy.outerPadding, current.outerPadding) << "icon size " << iconSize;
+        EXPECT_EQ(legacy.lengthPadding, current.lengthPadding) << "icon size " << iconSize;
+        EXPECT_EQ(legacy.iconGap, current.iconGap) << "icon size " << iconSize;
+        EXPECT_EQ(legacy.length(4), current.length(4)) << "icon size " << iconSize;
+    }
 }

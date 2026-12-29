@@ -165,6 +165,7 @@ add_library(cutefish-shell-bar-items STATIC
     src/shell/menubar/bar_item.cpp
     src/shell/menubar/bar_item.h
     src/shell/menubar/menu_bar_panels.h
+    src/shell/menubar/menubar_metrics.h
     src/shell/menubar/status_icon.cpp
     src/shell/menubar/status_icon.h
 )

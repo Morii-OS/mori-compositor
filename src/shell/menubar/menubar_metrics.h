@@ -1,0 +1,253 @@
+// Copyright 2026 Reion Wong <reionwong@gmail.com>
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#ifndef CUTEFISH_SHELL_MENUBAR_MENU_BAR_METRICS_H_
+#define CUTEFISH_SHELL_MENUBAR_MENU_BAR_METRICS_H_
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace cutefish::shell {
+
+// Every number the menu bar draws with, in one place.
+//
+// The bar is a row of cells rather than a row of widgets: a mark sits in the
+// middle of a cell, cells abut one another, and the first and last cells give
+// the bar its edge margin. That is why the numbers below are stated as one
+// system - an ink size, a gap, and a margin - and everything the shell draws
+// is derived from them instead of being written again at the call site.
+//
+// The reference for these proportions is the bar Mori 1.2.0 shipped, which is
+// the measured reference available here: there is no Figma file, no design
+// sheet with numbers, and nothing in the repositories that states a menu-bar
+// measurement beyond the identity sheet's 16 px mark (see
+// mori-boot-theme/docs/IDENTITY.md, row 7). Where 1.2.0 was self-consistent the
+// number is kept exactly as it was, so upgrading changes no pixel; where two
+// call sites disagreed the majority of them wins and the difference is written
+// down next to the number. Assumptions are marked as such.
+struct MenuBarMetrics {
+    // --- The band ---
+
+    // The bar's height in logical pixels. It is also the exclusive zone the
+    // window manager reserves, the height every status-item client is
+    // configured to draw, and the shortest thing a bar surface can be given;
+    // 1.2.0 shipped 32 with the ink at 16, so the mark takes half the band and
+    // the plate 24/32 = 3/4 of it. The share is the proportion to keep if this
+    // number ever moves, which is why the plate is derived below rather than
+    // written as a second literal.
+    static constexpr int kHeight = 32;
+
+    // --- The ink ---
+
+    // Menu-bar marks are 16 px wide and tall, the size the identity sheet
+    // prescribes for the Mori Bloom and the size every symbolic asset under
+    // data/shell/menubar is drawn at.
+    static constexpr double kIconSize = 16;
+    // The bar's text runs a point above the theme's body size, which is what
+    // 1.2.0 shipped. Assumption: it stays a point above because the bar draws
+    // its ink over a wallpaper through a translucent fill, and the shipped
+    // sizes are the only legibility measurement Mori has for that.
+    static constexpr double kFontPointSize = 10;
+    // ui::Label takes device pixels, so point sizes are converted by 4/3 - the
+    // same conversion ui::Theme::fontSize() uses, named here once.
+    static constexpr double kPointsToPixels = 4.0 / 3.0;
+    // Weights are the bar's whole hierarchy: the running application's name is
+    // set in bold, its menus and everything on the right-hand side are regular.
+    static constexpr int kRegularWeight = 400;
+    // The bold weight of the application's name. Two numbers, because a heavy
+    // stem laid on a dark ground with white ink spreads less than it does on a
+    // light ground with black ink, and 1.2.0 already compensated by a step.
+    static constexpr int kApplicationWeightOnDarkGround = 600;
+    static constexpr int kApplicationWeightOnLightGround = 500;
+
+    // --- The gaps ---
+
+    // Clear space between the bar's edge and the first ink, and between the
+    // last ink and the other edge.
+    static constexpr double kEdgeMargin = 12;
+    // Clear space a cell keeps on each side of its ink. Two neighbouring cells
+    // therefore put 2 * kItemGap of ground between two marks.
+    static constexpr double kItemGap = 12;
+    // The room a plate takes past its ink: half of it is the cell's own, half
+    // belongs to the neighbour, so plates of neighbouring items abut instead of
+    // overlapping.
+    static constexpr double kHighlightGap = 6;
+    // Inside a cell, the space between the parts of one item - an icon and its
+    // percentage, an icon and the dot that says a device is in use.
+    static constexpr double kSmallSpacing = 6;
+    // How far a menu hangs below the bar. The same 6 the items keep apart, so
+    // the vertical rhythm of the bar continues into what it opens.
+    static constexpr double kMenuGap = 6;
+
+    // --- The cells ---
+
+    // A cell holding a single 16 px mark: the mark, the room each side of it,
+    // and the space that separates it from what shares the cell. This is the
+    // width the status items, the tray items and the Stop buttons all take.
+    static constexpr double markCellWidth() { return kItemGap + kIconSize + 2 * kSmallSpacing; }
+    // A cell holding a mark and whatever hangs off it - the battery's
+    // percentage, the control centre's in-use dot. `content` is the width of
+    // the row inside the cell.
+    static constexpr double statusCellWidth(double content) { return kItemGap + content + 2 * kSmallSpacing; }
+    // A text cell: the label with a cell's worth of ground each side of it.
+    static constexpr double textCellWidth(double textWidth) { return kItemGap + textWidth + 2 * kSmallSpacing; }
+    // An end cell is not a cell in the middle of the row: its outer inset is the
+    // edge margin less the plate's own overhang, so a lit end item's plate stops
+    // short of the window's edge instead of running into it. The plate begins at
+    // the inset and the ink nine further in, which puts an end item's ink 18 px
+    // from the edge - the margin, and half a plate again. These are the insets of
+    // the user's avatar at the bar's left and of the clock at its right.
+    static constexpr double leadingInset() { return kEdgeMargin - (kItemGap - kHighlightGap) / 2; }
+    static constexpr double trailingInset() { return kHighlightGap / 2; }
+    // The clock's cell: the label, the space to its panel, and the bar's edge.
+    static constexpr double clockCellWidth(double textWidth)
+    {
+        return kItemGap / 2 + textWidth + 2 * kSmallSpacing + kEdgeMargin;
+    }
+    // The user row's cell: the avatar with an edge margin before it and the
+    // plate's own room after it.
+    static constexpr double userCellWidth() { return kItemGap / 2 + kEdgeMargin + kIconSize + 2 * kSmallSpacing; }
+
+    // The one ink width that is an item's own shape rather than the bar's: a
+    // battery shell is drawn wider than it is tall, and 1.2.0 gave it 6 more
+    // logical pixels than a symbolic mark.
+    static constexpr double kBatteryIconExtra = 6;
+    static constexpr double batteryIconWidth() { return kIconSize + kBatteryIconExtra; }
+    // The dot that says a camera or microphone is in use. Six logical pixels,
+    // but see indicatorSize(): it is adjusted so it and a 16 px mark end on
+    // device pixels of the same parity.
+    static constexpr double kIndicatorNominalSize = 6;
+
+    // --- The Mori Bloom ---
+
+    // The identity sheet's row 7: the Bloom in the menu bar, 16 px, with no
+    // text beside it. It is a mark and not a control - it takes no pointer,
+    // lights no plate and opens nothing - so the bar's leading edge says whose
+    // desktop this is without offering a button that does nothing.
+    static constexpr double kBrandIconSize = kIconSize;
+    // The Bloom takes the cell any other single mark in the bar takes, so the
+    // bar's rhythm runs on from the edge with no special case - and, like every
+    // other mark, its ink is centred in that cell, which puts it exactly one
+    // edge margin from the window edge because kItemGap and kEdgeMargin are the
+    // same 12. It is a mark rather than an item, so the cell is never lit; the
+    // width is a whole number of device pixels at every scale Mori offers.
+    static constexpr double brandCellWidth() { return markCellWidth(); }
+
+    // --- The plate ---
+
+    // A lit item's plate. It is centred in the item's cell horizontally, so the
+    // inset is the cell's own - trailingInset(), the half-plate a cell keeps at
+    // each of its edges; vertically it is inset from the band by
+    // kPlateInsetY on both sides, which is what made the shipped plate 24 tall
+    // in a 32 band and keeps it centred if the band ever changes.
+    static constexpr double kPlateInsetY = 4;
+    static constexpr double plateHeight(double bandHeight = kHeight)
+    {
+        return std::max(0.0, bandHeight - 2 * kPlateInsetY);
+    }
+    // The plate's corner is the theme's small radius, like every other Mori
+    // surface; 1.2.0 used it on a 24 px tall plate, which is a rounded
+    // rectangle rather than a capsule, and the blur follows it.
+    //
+    // Strengths, as alpha over the bar. The shipped bar had one: white 51 on a
+    // dark ground, black 26 on a light one, for an item that was on. Hover is
+    // the same ink at kHoverShare of that alpha, so a pointer can light an item
+    // without pretending it is open; pressed is the full strength, since a press
+    // is the moment before the item is on. Assumption: the share is 0.6 because
+    // that is the ratio between the two strengths the shipped bar already used
+    // for its other translucent ink (the black text at 217/255 of the ground,
+    // the raised text shadow at 36/255) - there is no measured hover colour in
+    // any Mori reference, and inventing a third ink would be worse than reusing
+    // one.
+    static constexpr double kPlateAlphaOnDarkGround = 51;
+    static constexpr double kPlateAlphaOnLightGround = 26;
+    static constexpr double kHoverShare = 0.6;
+    static int plateAlpha(bool darkGround)
+    {
+        return int(std::lround((darkGround ? kPlateAlphaOnDarkGround : kPlateAlphaOnLightGround)));
+    }
+    static int hoverAlpha(bool darkGround)
+    {
+        return int(std::lround(plateAlpha(darkGround) * kHoverShare));
+    }
+
+    // --- The ground ---
+
+    // How much of the wallpaper's mean colour the bar keeps when its background
+    // is shown. 0.6 as shipped.
+    static constexpr double kFillAlpha = 0.6;
+    // The grounds the bar falls back on, named rather than repeated: the two
+    // opaque ones for when the compositor cannot blur what is behind the bar,
+    // and the two theme ones for when there is nothing behind it at all. The
+    // opaque light ground is lighter than the theme's because it carries black
+    // ink with no wallpaper to soften it.
+    static constexpr uint32_t kOpaqueDarkGround = 0x202020;
+    static constexpr uint32_t kOpaqueLightGround = 0xDADADA;
+    static constexpr uint32_t kThemeDarkGround = 0x1E1E1E;
+    static constexpr uint32_t kThemeLightGround = 0xF6F6F6;
+    // The ink itself: white over the dark grounds, and black at 217/255 over the
+    // light ones - the same 85 % the theme's text colour uses - for marks and
+    // status text. Menu titles take plain black, because they sit over the
+    // bar's own ground rather than over a wallpaper.
+    static constexpr uint32_t kInkWhite = 0xFFFFFF;
+    static constexpr uint8_t kInkOnLightGroundAlpha = 217;
+    static constexpr uint32_t kMenuInkOnLightGround = 0x000000;
+    // The bar's fill is what the ink is judged against; these decide when white
+    // ink is the readable one. See BarBackdrop::prefersWhite().
+
+    // --- Shadows ---
+
+    // White ink is thrown onto the wallpaper by a soft shadow, which is the
+    // bar's only depth cue when there is no opaque ground under it. One blur
+    // radius, one scale, and one opacity each for marks and text - the shipped
+    // numbers, named.
+    static constexpr double kShadowBlur = 6;
+    static constexpr double kShadowScale = 0.5;
+    static constexpr double kIconShadowOpacity = 0.25;
+    static constexpr double kTextShadowOpacity = 0.30;
+    static constexpr uint8_t kTextShadowAlpha = 36;
+    // A shadow is drawn in a box larger than what casts it, and the box grows
+    // by this much on every side.
+    static constexpr double kShadowBoxGrow = 16;
+
+    // --- Device pixels ---
+
+    // The bar keeps its ink on whole device pixels, so a mark's box and a
+    // plate's edges are asked for in the scale the window is drawn at. A value
+    // is placed on a whole pixel when round(value * scale) is the same logical
+    // distance away, which is what these answer.
+    static bool isWholeDevicePixel(double logical, double scale)
+    {
+        return std::fabs(logical * scale - std::round(logical * scale)) < 1e-9;
+    }
+    // The two 16 px marks that share a cell and the dot beside them must end on
+    // device pixels of the same parity, or the row of them jitters at half
+    // scales. Returns the size of the in-use dot at a scale, which is the
+    // shipped adjustment.
+    static double indicatorSize(double scale)
+    {
+        double pixels = std::round(kIndicatorNominalSize * scale);
+        if (std::fmod(std::round(kIconSize * scale) - pixels, 2.0) != 0)
+            pixels += 1;
+        return pixels / scale;
+    }
+    // The width of a plate whose cell is `cellWidth` and whose ink is
+    // `glyphWidth` wide: the cell minus the insets the item was given, with the
+    // last pixel dropped when that would leave the plate and its ink ending on
+    // device pixels of different parity. The insets differ at the bar's two ends,
+    // where a cell holds its ink an edge margin from the window edge.
+    static double plateWidth(double cellWidth, double leading, double trailing, double glyphWidth,
+                             double scale)
+    {
+        double pixels = std::round((cellWidth - leading - trailing) * scale);
+        if (glyphWidth > 0 && std::fmod(pixels - std::round(glyphWidth * scale), 2.0) != 0)
+            pixels -= 1;
+        return pixels / scale;
+    }
+};
+
+} // namespace cutefish::shell
+
+#endif // CUTEFISH_SHELL_MENUBAR_MENU_BAR_METRICS_H_

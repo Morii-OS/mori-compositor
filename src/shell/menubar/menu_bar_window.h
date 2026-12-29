@@ -38,8 +38,6 @@ class Wallpaper;
 class MenuBarWindow : public Component, public BarContext, public MenuBarLevelItems
 {
 public:
-    static constexpr int kHeight = 32;
-
     MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar);
     ~MenuBarWindow() override;
 
@@ -78,6 +76,8 @@ public:
 
     SystemTrayView *tray() const { return m_tray; }
     StatusItemsView *statusItems() const { return m_statusItems; }
+    // The Mori Bloom at the bar's leading edge.
+    BarBrand *brand() const { return m_brand; }
     StatusIcon *volumeIcon() const { return m_volume; }
     StatusIcon *bluetoothIcon() const { return m_bluetooth; }
     StatusIcon *networkIcon() const { return m_network; }
@@ -124,6 +124,7 @@ private:
     StopItem *m_agentControl = nullptr;
     StatusItemsView *m_statusItems = nullptr;
     SystemTrayView *m_tray = nullptr;
+    BarBrand *m_brand = nullptr;
     StatusIcon *m_volume = nullptr;
     StatusIcon *m_bluetooth = nullptr;
     StatusIcon *m_network = nullptr;

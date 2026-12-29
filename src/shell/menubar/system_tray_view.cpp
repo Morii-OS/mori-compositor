@@ -242,7 +242,7 @@ void SystemTrayView::startItemDrag(TrayItemView *item)
     source.actions = ui::MoveAction;
     source.icon = item->dragImage(scale);
     source.iconScale = scale;
-    source.hotSpot = {BarContext::kIconSize / 2, BarContext::kIconSize / 2};
+    source.hotSpot = {MenuBarMetrics::kIconSize / 2, MenuBarMetrics::kIconSize / 2};
     const std::string id = item->itemId();
     source.onFinished = [this, id, alive = m_alive](ui::DropAction) {
         if (!*alive)
@@ -392,8 +392,8 @@ TrayItemView::TrayItemView(BarContext *bar, SystemTrayView *tray, std::string id
 {
     setName("tray:" + m_id);
     setTouchBehavior(ui::TouchBehavior::HoldToDrag);
-    setInsets(BarContext::kHighlightGap / 2, BarContext::kHighlightGap / 2);
-    setGlyphWidth(BarContext::kIconSize);
+    setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
+    setGlyphWidth(MenuBarMetrics::kIconSize);
     onClicked = [this](const ui::PointerEvent &event) { m_tray->itemClicked(this, event); };
     onPositionChanged = [this](const ui::PointerEvent &event) {
         if (!isPressed() || event.button != ui::MouseButton::Left)
@@ -436,7 +436,7 @@ void TrayItemView::setIcon(const std::string &name, const std::vector<ui::Bitmap
 
     if (!m_name.empty()) {
         if (!m_themeIcon)
-            m_themeIcon = addChild<ui::ThemeIcon>(m_name, BarContext::kIconSize);
+            m_themeIcon = addChild<ui::ThemeIcon>(m_name, MenuBarMetrics::kIconSize);
         m_themeIcon->setIconName(m_name);
         m_themeIcon->setVisible(!m_iconHidden);
     } else if (m_themeIcon) {
@@ -498,7 +498,7 @@ void TrayItemView::updatePixmapImage()
 {
     const ui::Window *w = window();
     const double scale = w ? w->scale() : 1;
-    m_image = toImage(pickPixmap(m_pixmaps, int(std::lround(BarContext::kIconSize * scale))));
+    m_image = toImage(pickPixmap(m_pixmaps, int(std::lround(MenuBarMetrics::kIconSize * scale))));
     m_tintedColor = {};
     m_tinted = ui::Image();
     updateLook();
@@ -507,11 +507,11 @@ void TrayItemView::updatePixmapImage()
 void TrayItemView::layout()
 {
     const ui::Window *w = window();
-    const int side = int(std::lround(BarContext::kIconSize * (w ? w->scale() : 1)));
+    const int side = int(std::lround(MenuBarMetrics::kIconSize * (w ? w->scale() : 1)));
     if (!m_pixmaps.empty() && m_image.width() != side)
         updatePixmapImage();
     if (m_themeIcon)
-        m_themeIcon->setGeometry(centred({BarContext::kIconSize, BarContext::kIconSize}));
+        m_themeIcon->setGeometry(centred({MenuBarMetrics::kIconSize, MenuBarMetrics::kIconSize}));
 }
 
 void TrayItemView::setIconHidden(bool hidden)
@@ -524,7 +524,7 @@ void TrayItemView::setIconHidden(bool hidden)
 
 ui::Bitmap TrayItemView::dragImage(double scale) const
 {
-    const int side = int(std::lround(BarContext::kIconSize * scale));
+    const int side = int(std::lround(MenuBarMetrics::kIconSize * scale));
     ui::Bitmap bitmap;
     const ui::Image &image = m_monochrome && !m_tinted.isNull() ? m_tinted : m_image;
     if (!image.isNull()) {
@@ -579,7 +579,7 @@ void TrayItemView::paint(ui::Painter &painter)
     BarItem::paint(painter);
     if (m_image.isNull() || m_iconHidden)
         return;
-    const ui::RectF rect = centred({BarContext::kIconSize, BarContext::kIconSize});
+    const ui::RectF rect = centred({MenuBarMetrics::kIconSize, MenuBarMetrics::kIconSize});
     painter.drawImage(m_monochrome && !m_tinted.isNull() ? m_tinted : m_image, rect);
 }
 

@@ -2,8 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 
 #include <linux/input-event-codes.h>
 
@@ -179,6 +181,21 @@ protected:
         const ui::RectF rect = icon->iconRect();
         return base::PointF(window.x() + icon->geometry().x + rect.x + rect.width / 2,
                             window.y() + icon->geometry().y + rect.y + rect.height / 2);
+    }
+
+    // The distance the resting slots of the two icons closest to each other keep apart. An
+    // open drop gap only stretches the pair it sits between, so this is the spacing a dock
+    // fitted to its row actually gives every icon, gap included or not.
+    int tightestRestPitch(shell::DockWindow *dock)
+    {
+        std::vector<double> starts;
+        for (shell::DockIcon *icon : dock->icons())
+            starts.push_back(icon->restGeometry().x);
+        std::sort(starts.begin(), starts.end());
+        double pitch = std::numeric_limits<double>::max();
+        for (size_t row = 1; row < starts.size(); ++row)
+            pitch = std::min(pitch, starts[row] - starts[row - 1]);
+        return int(std::lround(pitch));
     }
 
     std::vector<std::string> dockIds(shell::DockWindow *dock)
@@ -1456,14 +1473,22 @@ TEST_F(ShellComponentsTest, AFullDockMakesRoomForTheGapBeforeTheDrop)
     DragSourceView *view = nullptr;
     auto launchpad = sourceWindow(shell::DockWindow::kDesktopMime, "editor", &view);
     shell::DockPresentation *presentation = dock->applicationPresentation();
-    const auto settledHeight = [&] {
+    // Room for one more is taken out of the icons, which is what still has to fit along the
+    // row. The container keeps the size the background setting gave it: since the two sizes
+    // were split apart, shrinking an icon no longer thins the dock around it. The spacing is
+    // read from the resting slots rather than the drawn ones, because holding a pointer over
+    // the dock to make the gap magnifies what is drawn, and magnification is not what a full
+    // dock has to shrink to make room. Of the resting slots it is the tightest pair that
+    // carries the fit, since the gap itself opens a wider space where it is to land.
+    const auto settledPitch = [&] {
         EXPECT_TRUE(test::runUntil([&] {
             frame();
             return !presentation->isRunning();
         }));
-        return dock->panelRect().height();
+        return tightestRestPitch(dock);
     };
-    const int full = settledHeight();
+    const int full = settledPitch();
+    const int thickness = dock->panelRect().height();
     const base::Rect announced = dock->dock().primaryGeometry();
     const base::Rect workArea = manager.workAreaFor(nullptr);
     const base::PointF terminal = centreOf(dock, dock->applicationIcon("terminal"));
@@ -1475,15 +1500,16 @@ TEST_F(ShellComponentsTest, AFullDockMakesRoomForTheGapBeforeTheDrop)
         move(12, terminal.x() - 20, terminal.y());
         return presentation->placeholder() >= 0;
     }));
-    const int gapped = settledHeight();
+    const int gapped = settledPitch();
     EXPECT_LT(gapped, full);
     // Nothing around the dock moves for a gap that may close again.
     EXPECT_EQ(announced, dock->dock().primaryGeometry());
     EXPECT_EQ(workArea, manager.workAreaFor(nullptr));
+    EXPECT_EQ(thickness, dock->panelRect().height());
 
     move(20, terminal.x(), terminal.y() - 400);
     ASSERT_TRUE(test::runUntil([&] { return presentation->placeholder() < 0; }));
-    EXPECT_EQ(full, settledHeight());
+    EXPECT_EQ(full, settledPitch());
 
     move(30, terminal.x() - 20, terminal.y());
     ASSERT_TRUE(test::runUntil([&] {
@@ -1493,9 +1519,11 @@ TEST_F(ShellComponentsTest, AFullDockMakesRoomForTheGapBeforeTheDrop)
     }));
     release(33);
     ASSERT_TRUE(test::runUntil([&] { return dockIds(dock).size() == 4; }));
-    EXPECT_EQ(gapped, settledHeight());
+    EXPECT_EQ(gapped, settledPitch());
     EXPECT_EQ(dock->primaryGeometry(), dock->dock().primaryGeometry());
-    EXPECT_LT(workArea.height(), manager.workAreaFor(nullptr).height());
+    // Nor for the drop that closed it: the dock's footprint belongs to its background, so
+    // the work area the desktop was given is the work area it keeps.
+    EXPECT_EQ(workArea.height(), manager.workAreaFor(nullptr).height());
 }
 
 TEST_F(ShellComponentsTest, AShellDragShowsItsIcon)
@@ -1834,4 +1862,168 @@ TEST_F(ShellComponentsTest, AClosedShellWindowLeavesTheSceneWithTheNextFrame)
     ASSERT_TRUE(scene.hasDamage(renderer.outputContext()));
     scene.render(renderer);
     EXPECT_EQ(before, surfaceContainer->children().size());
+}
+
+// Mori 1.3: the dock's rounded container has a setting of its own, apart from the icons it
+// holds. Raising or lowering the icons leaves the container's thickness, its corners, the
+// screen room it reserves and its own end padding exactly where the background setting put
+// them; raising or lowering the container leaves the icons their size, their spacing and
+// their running dots. The row along the dock still grows with what is in it, since icons
+// that were not allowed to spread out would have to overlap.
+TEST_F(ShellComponentsTest, TheDockContainerAndItsIconsAreSizedApart)
+{
+    auto *dock = openDock("[Dock]\nPinned=files, terminal\nIconSize=54\nBackgroundSize=140\n");
+    shell::DockSettings &settings = dock->dock().settings();
+    ASSERT_EQ(54, settings.iconSize());
+    ASSERT_EQ(140, settings.backgroundSize());
+
+    const auto settle = [&] {
+        EXPECT_TRUE(test::runUntil([&] {
+            frame();
+            return !dock->applicationPresentation()->isRunning() && !dock->magnifier().isMoving();
+        }));
+        frame();
+    };
+    // The icon face in window coordinates.
+    const auto face = [](shell::DockIcon *icon) {
+        const ui::RectF slot = icon->geometry();
+        const ui::RectF rect = icon->iconRect();
+        return base::Rect(int(std::lround(slot.x + rect.x)), int(std::lround(slot.y + rect.y)),
+                          int(std::lround(rect.width)), int(std::lround(rect.height)));
+    };
+    const auto pitch = [&] {
+        return int(std::lround(dock->icons()[2]->geometry().x - dock->icons()[1]->geometry().x));
+    };
+
+    settle();
+    const base::Rect container = dock->panelRect();
+    ASSERT_EQ(140, container.height());
+    // The panel's place on the screen, not its place inside the window: the window keeps
+    // room above the panel for the bounce a launch plays, and that room belongs to the
+    // icons, so it grows with them while the dock itself does not move.
+    const base::Rect anchored = dock->primaryGeometry();
+    const double radius = dock->cornerRadius();
+    const base::Rect work = manager.workAreaFor(nullptr);
+    ASSERT_GE(dock->icons().size(), 3u);
+    ASSERT_EQ(shell::DockMetrics::forSizes(54, 140).pitch(), pitch());
+    ASSERT_EQ(54, face(dock->applicationIcon("files")).height());
+
+    // 1. Icons raised, background held.
+    settings.setIconSize(90);
+    EXPECT_EQ(140, settings.backgroundSize());
+    settle();
+    const shell::DockMetrics at90 = shell::DockMetrics::forSizes(90, 140);
+    EXPECT_EQ(container.height(), dock->panelRect().height());
+    EXPECT_EQ(anchored.top(), dock->primaryGeometry().top());
+    EXPECT_EQ(anchored.bottom(), dock->primaryGeometry().bottom());
+    EXPECT_EQ(radius, dock->cornerRadius());
+    EXPECT_EQ(work, manager.workAreaFor(nullptr));
+    EXPECT_EQ(90, face(dock->applicationIcon("files")).height());
+    EXPECT_EQ(at90.pitch(), pitch());
+    // The icons and their dots still sit inside the container, at both extremes.
+    for (shell::DockIcon *icon : dock->icons()) {
+        const base::Rect drawn = face(icon);
+        EXPECT_GE(drawn.top(), dock->panelRect().top());
+        EXPECT_LE(drawn.bottom(), dock->panelRect().bottom());
+    }
+
+    // 2. Icons lowered, background held.
+    settings.setIconSize(32);
+    settle();
+    EXPECT_EQ(140, settings.backgroundSize());
+    EXPECT_EQ(container.height(), dock->panelRect().height());
+    EXPECT_EQ(anchored.top(), dock->primaryGeometry().top());
+    EXPECT_EQ(anchored.bottom(), dock->primaryGeometry().bottom());
+    EXPECT_EQ(radius, dock->cornerRadius());
+    EXPECT_EQ(work, manager.workAreaFor(nullptr));
+    EXPECT_EQ(shell::DockMetrics::forSizes(32, 140).pitch(), pitch());
+    EXPECT_EQ(32, face(dock->applicationIcon("files")).height());
+
+    // 3. The container raised on its own. Nothing about an icon moves.
+    const int smallPitch = pitch();
+    const int thinLength = dock->panelRect().width();
+    settings.setBackgroundSize(190);
+    settle();
+    EXPECT_EQ(32, settings.iconSize());
+    EXPECT_EQ(190, dock->panelRect().height());
+    EXPECT_EQ(32, face(dock->applicationIcon("files")).height());
+    EXPECT_EQ(smallPitch, pitch());
+    EXPECT_NE(radius, dock->cornerRadius());
+    // The container's own room at the ends of the row follows the container.
+    EXPECT_GT(dock->panelRect().width(), thinLength);
+    // and the desktop gives it the thicker edge it asks for.
+    EXPECT_EQ(work.height() - 50, manager.workAreaFor(nullptr).height());
+
+    // 4. The container lowered again, icons untouched.
+    settings.setBackgroundSize(96);
+    settle();
+    EXPECT_EQ(32, settings.iconSize());
+    EXPECT_EQ(96, dock->panelRect().height());
+    EXPECT_EQ(96, dock->primaryGeometry().height());
+    EXPECT_EQ(32, face(dock->applicationIcon("files")).height());
+    EXPECT_EQ(smallPitch, pitch());
+    EXPECT_LT(dock->panelRect().width(), thinLength);
+    EXPECT_EQ(work.height() + 44, manager.workAreaFor(nullptr).height());
+
+    // 5. The extremes together: the largest icons the control offers in the smallest
+    // container it offers. The stored number stays what it was set to, while the dock draws
+    // itself thick enough for the row rather than clipping an icon or its dots.
+    settings.setIconSize(shell::DockMetrics::kLargestIconSize);
+    settings.setBackgroundSize(shell::DockSettings::kSmallestBackgroundSize);
+    settle();
+    EXPECT_EQ(shell::DockMetrics::kLargestIconSize, settings.iconSize());
+    EXPECT_EQ(shell::DockSettings::kSmallestBackgroundSize, settings.backgroundSize());
+    const int rowFloor = shell::DockMetrics::minimumBackgroundSize(shell::DockMetrics::kLargestIconSize);
+    EXPECT_EQ(rowFloor, dock->panelRect().height());
+    for (shell::DockIcon *icon : dock->icons()) {
+        const base::Rect drawn = face(icon);
+        EXPECT_EQ(shell::DockMetrics::kLargestIconSize, drawn.height());
+        EXPECT_GE(drawn.top(), dock->panelRect().top());
+        EXPECT_LE(drawn.bottom(), dock->panelRect().bottom());
+    }
+    EXPECT_EQ(shell::DockMetrics::forSizes(shell::DockMetrics::kLargestIconSize,
+                                          shell::DockSettings::kSmallestBackgroundSize).pitch(),
+              pitch());
+
+    // The largest container with the smallest icons in it: an icon never grows to fill it.
+    settings.setIconSize(shell::DockMetrics::kSmallestIconSize);
+    settings.setBackgroundSize(shell::DockSettings::kLargestBackgroundSize);
+    settle();
+    EXPECT_EQ(shell::DockSettings::kLargestBackgroundSize, dock->panelRect().height());
+    EXPECT_EQ(shell::DockMetrics::kSmallestIconSize, face(dock->applicationIcon("files")).height());
+    EXPECT_EQ(shell::DockMetrics::forSizes(shell::DockMetrics::kSmallestIconSize,
+                                          shell::DockSettings::kLargestBackgroundSize).pitch(),
+              pitch());
+    // The icons keep the container's own room above them and their dots below: the row is
+    // not pinned to one edge of a container far larger than it needs to be.
+    const base::Rect widest = dock->panelRect();
+    const base::Rect largest = face(dock->applicationIcon("files"));
+    EXPECT_LE(widest.top() + 1, largest.top());
+    EXPECT_LE(largest.bottom(), widest.bottom() - 1);
+}
+
+// Both numbers come from the stored file, so the shell that starts after a restart - or
+// after a reboot, from the same bytes on the same disk - draws the pair it was given.
+TEST_F(ShellComponentsTest, AStoredDockSizePairDrawsBothSizes)
+{
+    auto *dock = openDock("[Dock]\nPinned=files, terminal\nIconSize=40\nBackgroundSize=170\n");
+    ASSERT_EQ(40, dock->dock().settings().iconSize());
+    ASSERT_EQ(170, dock->dock().settings().backgroundSize());
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return dock->panelRect().height() == 170 && !dock->applicationPresentation()->isRunning();
+    }));
+    ASSERT_GE(dock->icons().size(), 3u);
+    const shell::DockMetrics metrics = shell::DockMetrics::forSizes(40, 170);
+    EXPECT_EQ(40, int(std::lround(dock->applicationIcon("files")->iconRect().width)));
+    EXPECT_EQ(metrics.pitch(),
+              int(std::lround(dock->icons()[2]->geometry().x - dock->icons()[1]->geometry().x)));
+    EXPECT_EQ(metrics.thickness(), dock->panelRect().height());
+    // Each number comes from the setting that owns it: the icon row from the icon size, the
+    // container and its end padding from the background size.
+    const shell::DockMetrics sameRowOtherContainer = shell::DockMetrics::forSizes(40, 96);
+    EXPECT_EQ(sameRowOtherContainer.iconGap, metrics.iconGap);
+    EXPECT_EQ(sameRowOtherContainer.pitch(), metrics.pitch());
+    EXPECT_NE(sameRowOtherContainer.lengthPadding, metrics.lengthPadding);
+    EXPECT_NE(sameRowOtherContainer.thickness(), metrics.thickness());
 }

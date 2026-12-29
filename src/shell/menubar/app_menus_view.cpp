@@ -30,20 +30,19 @@ public:
         , m_row(row)
     {
         if (row.kind == AppMenusModel::Kind::User) {
-            setInsets(BarContext::kEdgeMargin - (BarContext::kItemGap - BarContext::kHighlightGap) / 2,
-                      BarContext::kHighlightGap / 2);
-            setGlyphWidth(BarContext::kIconSize);
+            setInsets(MenuBarMetrics::leadingInset(), MenuBarMetrics::trailingInset());
+            setGlyphWidth(MenuBarMetrics::kIconSize);
             m_disc = addChild<Disc>();
             m_avatar = addChild<ui::ImageView>();
             m_avatar->setFillMode(ui::ImageView::FillMode::Stretch);
             m_avatar->setMipmap(true);
-            m_avatar->setCornerRadius(BarContext::kIconSize / 2);
+            m_avatar->setCornerRadius(MenuBarMetrics::kIconSize / 2);
             m_avatar->setRendering(ui::ImageView::Rendering::MaskedLayer);
             m_avatar->onStatusChanged = [this](ui::ImageView::Status status) {
                 m_disc->setVisible(status != ui::ImageView::Status::Ready);
             };
         } else {
-            setInsets(BarContext::kHighlightGap / 2, BarContext::kHighlightGap / 2);
+            setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
             m_label = addChild<BarLabel>();
             m_label->setText(row.title);
         }
@@ -55,9 +54,8 @@ public:
     double preferredWidth() const
     {
         if (m_avatar)
-            return BarContext::kItemGap / 2 + BarContext::kEdgeMargin + BarContext::kIconSize
-                    + BarContext::kSmallSpacing * 2;
-        return BarContext::kItemGap + m_label->sizeHint().width + BarContext::kSmallSpacing * 2;
+            return MenuBarMetrics::userCellWidth();
+        return MenuBarMetrics::textCellWidth(m_label->sizeHint().width);
     }
 
     void setAvatar(const std::string &file, ui::Color color)
@@ -73,7 +71,9 @@ public:
     {
         if (m_label) {
             if (m_row.kind == AppMenusModel::Kind::Application)
-                m_label->setWeight(bar()->lightContents() ? 600 : 500);
+                m_label->setWeight(bar()->lightContents()
+                                       ? MenuBarMetrics::kApplicationWeightOnDarkGround
+                                       : MenuBarMetrics::kApplicationWeightOnLightGround);
             m_label->setTextColor(bar()->menuTextColor());
             m_label->setDropShadow(bar()->lightContents());
         }
@@ -84,8 +84,8 @@ protected:
     void layout() override
     {
         if (m_avatar) {
-            m_disc->setGeometry(centred({BarContext::kIconSize, BarContext::kIconSize}));
-            m_avatar->setGeometry(centred({BarContext::kIconSize, BarContext::kIconSize}));
+            m_disc->setGeometry(centred({MenuBarMetrics::kIconSize, MenuBarMetrics::kIconSize}));
+            m_avatar->setGeometry(centred({MenuBarMetrics::kIconSize, MenuBarMetrics::kIconSize}));
         }
         if (m_label)
             m_label->setGeometry(centred(m_label->sizeHint()));
@@ -289,7 +289,7 @@ void AppMenusView::open(int index, bool keyboard)
     for (size_t i = 0; i < m_entries.size(); ++i)
         m_entries[i]->setChecked(int(i) == m_currentIndex);
 
-    const ui::PointF at = entry->mapToWindow({entry->leftInset(), entry->geometry().height + kPopupMargin});
+    const ui::PointF at = entry->mapToWindow({entry->leftInset(), entry->geometry().height + MenuBarMetrics::kMenuGap});
     menu->setAvailableGeometry(m_host.availableGeometry ? std::optional<ui::RectF>(m_host.availableGeometry())
                                                         : std::nullopt);
     menu->onNavigateLeft = [this] { step(-1); };

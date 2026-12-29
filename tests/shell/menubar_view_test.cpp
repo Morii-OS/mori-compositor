@@ -6,6 +6,9 @@
 #include <chrono>
 #include <cmath>
 #include <ctime>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <thread>
 
 #include <linux/input-event-codes.h>
@@ -34,6 +37,7 @@
 #include "shell/menubar/menu_bar_backdrop.h"
 #include "shell/wallpaper/wallpaper.h"
 #include "shell/menubar/menu_bar_window.h"
+#include "shell/menubar/menubar_metrics.h"
 #include "shell/menubar/status_icon.h"
 #include "shell/menubar/status_items_view.h"
 #include "shell/menubar/system_tray_view.h"
@@ -219,9 +223,15 @@ TEST_F(MenuBarViewTest, ItemsAbutTheEdgeAndEachOther)
     EXPECT_DOUBLE_EQ(clock.x, control.x + control.width);
     EXPECT_EQ(shell::shellDataFile("menubar/light/control.svg").empty(), false);
 
+    // A pointer over an item that answers it lights the item, faintly; being on
+    // is stronger than being hovered, and both are the same plate.
+    using Plate = shell::BarItem::Plate;
     move(control.x + 20, 16);
-    EXPECT_FALSE(bar->controlIcon()->isPlateShown());
+    EXPECT_TRUE(bar->controlIcon()->isHovered());
+    EXPECT_EQ(Plate::Hovered, bar->controlIcon()->plateState());
+    EXPECT_EQ(16, bar->controlIcon()->plateColor().a);
     bar->controlIcon()->setChecked(true);
+    EXPECT_EQ(Plate::Active, bar->controlIcon()->plateState());
     EXPECT_TRUE(bar->controlIcon()->isPlateShown());
     const ui::RectF plate = bar->controlIcon()->plateRect();
     EXPECT_DOUBLE_EQ(3, plate.x);
@@ -238,6 +248,145 @@ TEST_F(MenuBarViewTest, ItemsAbutTheEdgeAndEachOther)
     EXPECT_EQ(bar->menuBar().battery().isAvailable(), bar->batteryIcon()->isVisible());
 }
 
+TEST_F(MenuBarViewTest, TheMoriBloomOpensTheBar)
+{
+    ui::View *root = bar->brand()->parent();
+    ASSERT_NE(nullptr, root);
+    ASSERT_FALSE(root->children().empty());
+    // Leading edge of the bar, before the application's menus and before every
+    // status item.
+    EXPECT_EQ(bar->brand(), root->children().front().get());
+    EXPECT_EQ("brand", bar->brand()->name());
+
+    const ui::RectF cell = onScreen(bar->brand());
+    EXPECT_DOUBLE_EQ(0, cell.x);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::brandCellWidth(), cell.width);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kHeight, cell.height);
+    // 16 px of mark, one edge margin from the window's edge, centred in the band,
+    // and nothing beside it: no label, so no text.
+    ASSERT_EQ(1u, bar->brand()->children().size());
+    const ui::RectF mark = onScreen(bar->brand()->children().front().get());
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kEdgeMargin, mark.x);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, mark.width);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, mark.height);
+    EXPECT_DOUBLE_EQ((shell::MenuBarMetrics::kHeight - shell::MenuBarMetrics::kBrandIconSize) / 2, mark.y);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, shell::MenuBarMetrics::kIconSize);
+
+    // A mark and not a control: it takes no pointer, lights no plate, and opens
+    // nothing, so the bar's identity never pretends to be a button.
+    EXPECT_FALSE(bar->brand()->acceptsPointer());
+    FakePanels panels;
+    bar->addPanels(&panels);
+    click(cell.x + cell.width / 2, 16);
+    EXPECT_TRUE(panels.opened.empty());
+    EXPECT_FALSE(bar->panelOpen());
+    bar->removePanels(&panels);
+}
+
+TEST_F(MenuBarViewTest, TheBloomIsMorisOwnMarkAndFollowsTheGround)
+{
+    const std::string light = shell::shellDataFile("menubar/light/mori-bloom-symbolic-light.svg");
+    const std::string dark = shell::shellDataFile("menubar/dark/mori-bloom-symbolic-dark.svg");
+    EXPECT_FALSE(light.empty());
+    EXPECT_FALSE(dark.empty());
+    EXPECT_NE(light, dark);
+    // The bar is over a light ground here, so it draws the mark inked for one.
+    ASSERT_FALSE(bar->lightContents());
+    EXPECT_EQ(light, bar->brand()->source());
+    bar->backdrop().setColor(ui::Color::rgb(0x101820));
+    ASSERT_TRUE(bar->lightContents());
+    EXPECT_EQ(dark, bar->brand()->source());
+    bar->backdrop().setUnavailable();
+
+    // One mark, two inks: the two files are identical but for their ink, so the
+    // menu bar cannot drift away from the Bloom every other surface shows.
+    const auto withoutInk = [](const std::string &file) {
+        std::ifstream in(file);
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        for (const std::string ink : {std::string("#16211F"), std::string("#FFFFFF")}) {
+            for (size_t at = text.find(ink); at != std::string::npos; at = text.find(ink, at))
+                text.replace(at, ink.size(), "INK");
+        }
+        return text;
+    };
+    EXPECT_EQ(withoutInk(light), withoutInk(dark));
+}
+
+TEST_F(MenuBarViewTest, APlateAnswersThePointerAndOnlyAnOpenItemIsLitFully)
+{
+    using Plate = shell::BarItem::Plate;
+    FakePanels panels;
+    bar->addPanels(&panels);
+    frame();
+    const ui::RectF control = onScreen(bar->controlIcon());
+    const double x = control.x + control.width / 2;
+
+    EXPECT_FALSE(bar->controlIcon()->isPlateShown());
+    move(x, 16);
+    const ui::Color hovered = bar->controlIcon()->plateColor();
+    const ui::RectF hoveredPlate = bar->controlIcon()->plateRect();
+    EXPECT_EQ(Plate::Hovered, bar->controlIcon()->plateState());
+    EXPECT_EQ(shell::MenuBarMetrics::hoverAlpha(false), int(hovered.a));
+
+    // A press is the moment before the panel is, so it is already lit fully.
+    input.onPointerButton(at(time += 20), BTN_LEFT, true);
+    frame();
+    EXPECT_EQ(Plate::Active, bar->controlIcon()->plateState());
+    EXPECT_EQ(shell::MenuBarMetrics::plateAlpha(false), int(bar->controlIcon()->plateColor().a));
+    EXPECT_EQ(hoveredPlate, bar->controlIcon()->plateRect());
+
+    input.onPointerButton(at(time += 20), BTN_LEFT, false);
+    frame();
+    ASSERT_EQ(1u, panels.opened.size());
+    EXPECT_TRUE(bar->controlIcon()->isChecked());
+    EXPECT_EQ(Plate::Active, bar->controlIcon()->plateState());
+
+    // Away from the bar entirely: nothing stays lit once the panel is closed.
+    click(x, 16);
+    move(700, 400);
+    EXPECT_FALSE(bar->controlIcon()->isHovered());
+    EXPECT_FALSE(bar->controlIcon()->isPlateShown());
+    bar->removePanels(&panels);
+}
+
+TEST_F(MenuBarViewTest, TheBarKeepsItsMeasureAtEverySizeItSpans)
+{
+    const std::vector<base::Rect> sizes {base::Rect(0, 0, 1280, 800), kOutput, base::Rect(0, 0, 1920, 1080),
+                                         base::Rect(0, 0, 2560, 1440)};
+    for (const base::Rect &bounds : sizes) {
+        manager.setOutputBounds(bounds);
+        test::runFor(std::chrono::milliseconds(20));
+        frame();
+        const std::string where = std::to_string(bounds.width()) + "x" + std::to_string(bounds.height());
+        // The band: one height, spanning the output, and the same amount given
+        // back to the desktop below it.
+        EXPECT_EQ(base::Rect(bounds.x(), bounds.y(), bounds.width(), shell::MenuBarMetrics::kHeight),
+                  bar->window()->geometry()) << where;
+        const shell::Shell::Output *output = shell->output({});
+        ASSERT_NE(nullptr, output) << where;
+        EXPECT_EQ(shell::MenuBarMetrics::kHeight, shell->workArea(*output).y()) << where;
+
+        // The cells: the mark at one edge, the clock at the other.
+        const ui::RectF brand = onScreen(bar->brand());
+        const ui::RectF clock = onScreen(bar->clock());
+        EXPECT_DOUBLE_EQ(0, brand.x) << where;
+        EXPECT_NEAR(double(bounds.right()), clock.x + clock.width, 1) << where;
+        EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kHeight, clock.height) << where;
+
+        // A plate is inset from the band by the same amount top and bottom, and
+        // stays inside its own cell however wide that cell is.
+        bar->clock()->setChecked(true);
+        frame();
+        const ui::RectF plate = bar->clock()->plateRect();
+        EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::plateHeight(shell::MenuBarMetrics::kHeight), plate.height)
+                << where;
+        EXPECT_DOUBLE_EQ((clock.height - plate.height) / 2, plate.y) << where;
+        EXPECT_GT(plate.width, 0) << where;
+        EXPECT_LE(plate.x + plate.width, clock.width) << where;
+        bar->clock()->setChecked(false);
+    }
+}
+
 TEST_F(MenuBarViewTest, AnUnchangedClockDrawsNoFrame)
 {
     // Not across a minute's end.
@@ -251,7 +400,8 @@ TEST_F(MenuBarViewTest, AnUnchangedClockDrawsNoFrame)
     bar->updateClock();
     frame();
     EXPECT_EQ(rendered, statistics.rendered);
-    move(onScreen(bar->clock()).x + 20, 16);
+    // Over the Bloom, which is a mark and not an item: it lights for nothing.
+    move(shell::MenuBarMetrics::kEdgeMargin + 4, 16);
     EXPECT_EQ(rendered, statistics.rendered);
 
     bar->clock()->setChecked(true);
@@ -363,6 +513,11 @@ TEST_F(MenuBarViewTest, ARightClickOnAControlOffersToRemoveIt)
 
     click(network.x + network.width / 2, 16, BTN_RIGHT);
     EXPECT_FALSE(bar->controlMenu()->isOpen());
+    // The menu is gone, so the item is no longer on - though the pointer is
+    // still on it, which keeps the fainter plate.
+    EXPECT_NE(shell::BarItem::Plate::Active, bar->networkIcon()->plateState());
+    EXPECT_EQ(shell::BarItem::Plate::Hovered, bar->networkIcon()->plateState());
+    move(700, 400);
     EXPECT_FALSE(bar->networkIcon()->isPlateShown());
 
     click(network.x + network.width / 2, 16, BTN_RIGHT);
@@ -427,9 +582,17 @@ TEST_F(MenuBarViewTest, AnIconTogglesItsPanelUnderItsPlate)
     EXPECT_FALSE(bar->controlIcon()->isChecked());
     EXPECT_FALSE(bar->panelOpen());
 
-    EXPECT_FALSE(bar->controlIcon()->isPlateShown());
-    EXPECT_TRUE(surface->backgroundBlurRect().isEmpty());
+    // The panel went down with the second click, but the pointer is still on the
+    // icon: the plate stays, at hover's strength, and so does the blur under it.
+    EXPECT_EQ(shell::BarItem::Plate::Hovered, bar->controlIcon()->plateState());
+    EXPECT_EQ(blurBehind(bar->controlIcon()), surface->backgroundBlurRect());
     move(clock.x + 20, 16);
+    EXPECT_FALSE(bar->controlIcon()->isPlateShown());
+    EXPECT_EQ(shell::BarItem::Plate::Hovered, bar->clock()->plateState());
+    EXPECT_EQ(blurBehind(bar->clock()), surface->backgroundBlurRect());
+    // Over the menu slot, which holds no item here: nothing is lit and nothing
+    // is blurred.
+    move(700, 16);
     EXPECT_FALSE(bar->clock()->isPlateShown());
     EXPECT_TRUE(surface->backgroundBlurRect().isEmpty());
 
@@ -504,7 +667,7 @@ TEST_F(MenuBarViewTest, ItsBackgroundTakesTheWallpapersMeanColour)
     compositor::Surface *surface = bar->window()->surface();
     EXPECT_TRUE(surface->backgroundBlurRect().isEmpty());
     bar->menuBar().setBackgroundShown(true);
-    EXPECT_EQ(base::Rect(0, 0, bar->window()->geometry().width(), shell::MenuBarWindow::kHeight),
+    EXPECT_EQ(base::Rect(0, 0, bar->window()->geometry().width(), shell::MenuBarMetrics::kHeight),
               surface->backgroundBlurRect());
     bar->backdrop().setColor(ui::Color::rgb(0x9CC8E2));
     EXPECT_EQ(ui::Color::rgb(0x9CC8E2).withAlpha(0.6), bar->fill());
@@ -762,6 +925,68 @@ TEST_F(MenuBarViewTest, ApplicationItemsSitBeforeTheTrayOnWholePixels)
     frame();
     EXPECT_EQ(0, bar->statusItems()->count());
     EXPECT_FALSE(bar->statusItems()->isVisible());
+}
+
+TEST(MenuBarMetricsTest, TheBarsNumbersAreOneSystem)
+{
+    using M = shell::MenuBarMetrics;
+    // The band and its ink: a mark takes half the band, a plate three quarters.
+    EXPECT_EQ(32, M::kHeight);
+    EXPECT_DOUBLE_EQ(16, M::kIconSize);
+    EXPECT_DOUBLE_EQ(M::kHeight / 2, M::kIconSize);
+    EXPECT_DOUBLE_EQ(24, M::plateHeight());
+    EXPECT_DOUBLE_EQ(M::kHeight - 2 * M::kPlateInsetY, M::plateHeight());
+    EXPECT_DOUBLE_EQ(M::kPlateInsetY, (M::kHeight - M::plateHeight()) / 2);
+
+    // One cell, everywhere: a mark with the bar's gap each side of it. The text
+    // cells, the status cells and the tray cells all come to the same number for
+    // the same ink, which is why the right-hand side of the bar reads as one row.
+    EXPECT_DOUBLE_EQ(40, M::markCellWidth());
+    EXPECT_DOUBLE_EQ(M::markCellWidth(), M::statusCellWidth(M::kIconSize));
+    EXPECT_DOUBLE_EQ(M::markCellWidth(), M::textCellWidth(M::kIconSize));
+    EXPECT_DOUBLE_EQ(M::markCellWidth(), M::brandCellWidth());
+    EXPECT_DOUBLE_EQ(M::kItemGap + M::kIconSize + 2 * M::kSmallSpacing, M::markCellWidth());
+
+    // The bar's edge and its gap are the same 12, so the first and last marks
+    // are no further from an edge than any two marks are from each other, and the
+    // cells that hold them share one plate's overhang between them.
+    EXPECT_DOUBLE_EQ(M::kItemGap, M::kEdgeMargin);
+    // An end cell's two insets come to one cell gap, and its plate starts at the
+    // wider one - so a lit end item sits one edge margin less half a plate from
+    // the window's edge, and its ink 18 px from it.
+    EXPECT_DOUBLE_EQ(M::kItemGap, M::leadingInset() + M::trailingInset());
+    EXPECT_DOUBLE_EQ(9, M::leadingInset());
+    EXPECT_DOUBLE_EQ(3, M::trailingInset());
+    EXPECT_DOUBLE_EQ(M::leadingInset() + (M::markCellWidth() - M::trailingInset() * 2 - M::kIconSize) / 2,
+                     18);
+    EXPECT_DOUBLE_EQ(46, M::userCellWidth());
+    EXPECT_DOUBLE_EQ(30, M::clockCellWidth(0));
+    EXPECT_DOUBLE_EQ(22, M::batteryIconWidth());
+
+    // Hover is the same ink fainter than being on, on either ground, and never
+    // stronger than the plate it is a promise of.
+    EXPECT_LT(M::hoverAlpha(false), M::plateAlpha(false));
+    EXPECT_LT(M::hoverAlpha(true), M::plateAlpha(true));
+    EXPECT_GT(M::hoverAlpha(false), 0);
+    EXPECT_GT(M::hoverAlpha(true), 0);
+    EXPECT_EQ(26, M::plateAlpha(false));
+    EXPECT_EQ(51, M::plateAlpha(true));
+
+    // The numbers hold their ink on whole device pixels at every scale Mori
+    // offers, which is what keeps a row of marks from jittering at 1.75x.
+    for (const double scale : {1.0, 1.25, 1.5, 1.75, 2.0, 3.0}) {
+        EXPECT_TRUE(M::isWholeDevicePixel(M::kHeight, scale)) << scale;
+        EXPECT_TRUE(M::isWholeDevicePixel(M::kIconSize, scale)) << scale;
+        EXPECT_TRUE(M::isWholeDevicePixel(M::kEdgeMargin, scale)) << scale;
+        EXPECT_TRUE(M::isWholeDevicePixel(M::markCellWidth(), scale)) << scale;
+        EXPECT_TRUE(M::isWholeDevicePixel(M::plateHeight(), scale)) << scale;
+        EXPECT_TRUE(M::isWholeDevicePixel(M::plateWidth(M::markCellWidth(), M::trailingInset(),
+                                                       M::trailingInset(), M::kIconSize, scale),
+                                         scale)) << scale;
+        // The in-use dot answers the same question at the scales it can: it is
+        // sized against a 16 px mark, so it lands whole wherever a mark does.
+        EXPECT_TRUE(M::isWholeDevicePixel(M::indicatorSize(scale), scale)) << scale;
+    }
 }
 
 class FakeLevelPopup final : public shell::MenuBarLevelPopup

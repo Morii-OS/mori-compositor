@@ -12,6 +12,32 @@ namespace cutefish::shell {
 
 struct DockMetrics {
     static constexpr int kBaseIconSize = 54;
+    // What the base icon size drew before the background had a setting of its own:
+    // edgePadding 4 + dotSize 4 + dotGap 8 + icon 54 + outerPadding 16. A background
+    // left at this number for the icon size in use is the dock as it has always looked.
+    static constexpr int kBaseBackgroundSize = 86;
+    // Room kept between the icon-and-dot row and each edge of the background. A dock
+    // thinner than that keeps this much on both sides rather than clipping its icons.
+    // One pixel, because that is what the icon-derived dock kept at its smallest sizes:
+    // anything larger would change how an existing setting looks.
+    static constexpr int kMinimumBackgroundPadding = 1;
+    // The share of the free room left for the side the running dots sit on. 1/5 of the
+    // free room at any icon size reproduces the padding the icon-derived dock drew.
+    static constexpr double kEdgePaddingShare = 0.2;
+    // The background's own end padding at the base size, and the background size it
+    // belongs to; the end padding follows the container rather than the icons.
+    static constexpr int kBaseLengthPadding = 16;
+
+    // The background's stored range: DockSettings refuses anything outside it, so a
+    // hand-edited file cannot ask for a dock a screen cannot hold. The icon range is the
+    // one Settings offers; the floor a background can actually reach at an icon size is
+    // minimumBackgroundSize() below, which is why the smallest number here only binds for
+    // small icons, and the ceiling is largestBackgroundSize(), which lets a container the
+    // icons themselves once drew back through without being cut down around them.
+    static constexpr int kSmallestIconSize = 32;
+    static constexpr int kLargestIconSize = 128;
+    static constexpr int kSmallestBackgroundSize = 48;
+    static constexpr int kLargestBackgroundSize = 240;
 
     int iconSize = 54;
     int iconGap = 16;
@@ -21,6 +47,9 @@ struct DockMetrics {
     int dotSize = 4;
     int edgePadding = 4;
 
+    // Everything derived from the icon size alone, which is what a dock with no chosen
+    // background size is: the container is as big as its icons and their running dots
+    // need. Use forSizes() for what the shell draws.
     static DockMetrics forIconSize(int iconSize)
     {
         const double scale = std::max(1, iconSize) / double(kBaseIconSize);
@@ -37,6 +66,58 @@ struct DockMetrics {
         metrics.dotSize = scaled(4);
         metrics.edgePadding = scaled(4);
         return metrics;
+    }
+
+    // The two settings, apart. iconSize moves only the icons and what hangs off them -
+    // their gap, their running dots, the bounce a launch plays - and leaves the
+    // container's padding, corners and thickness where the background setting puts
+    // them. backgroundSize moves only the container: it thickens or thins the dock and
+    // scales its end padding, and never rescales an icon.
+    //
+    // A background smaller than the icon row needs is raised to that floor instead of
+    // clipping the icons, so the drawn thickness is max(backgroundSize,
+    // minimumBackgroundSize(iconSize)). The value a person set is kept as set.
+    static DockMetrics forSizes(int iconSize, int backgroundSize)
+    {
+        DockMetrics metrics = forIconSize(iconSize);
+        // The row that has to fit: the icons, the gap under them, and the dots.
+        const int rowExtent = metrics.iconSize + metrics.dotGap + metrics.dotSize;
+        const int wanted = std::max(minimumBackgroundSize(iconSize), std::max(1, backgroundSize));
+        const int free = std::max(2 * kMinimumBackgroundPadding, wanted - rowExtent);
+        int edge = std::max(kMinimumBackgroundPadding,
+                            int(std::floor(free * kEdgePaddingShare + 0.5)));
+        int outer = std::max(kMinimumBackgroundPadding, free - edge);
+        metrics.edgePadding = edge;
+        metrics.outerPadding = outer;
+        metrics.lengthPadding = std::max(
+                1, int(std::floor(kBaseLengthPadding * double(wanted) / double(kBaseBackgroundSize) + 0.5)));
+        return metrics;
+    }
+
+    // The smallest background an icon row of this size can sit in without being clipped.
+    static int minimumBackgroundSize(int iconSize)
+    {
+        const DockMetrics metrics = forIconSize(iconSize);
+        return metrics.iconSize + metrics.dotGap + metrics.dotSize
+                + 2 * kMinimumBackgroundPadding;
+    }
+
+    // The largest background an icon size may be stored with. The control's own ceiling
+    // is kLargestBackgroundSize; a file written before the container had a setting of its
+    // own can still hold more, because an icon size outside the control's range once drew
+    // a dock that thick. Reading such a number back is what keeps an upgraded system
+    // showing the dock it showed before, so the ceiling makes room for it rather than
+    // thinning the dock out from under the icons.
+    static int largestBackgroundSize(int iconSize)
+    {
+        return std::max(kLargestBackgroundSize, defaultBackgroundSize(iconSize));
+    }
+
+    // What the dock's background measures when nobody has set it: the thickness the
+    // icon-derived dock drew, so an upgrade changes no pixel.
+    static int defaultBackgroundSize(int iconSize)
+    {
+        return forIconSize(iconSize).thickness();
     }
 
     int thickness() const { return edgePadding + dotSize + dotGap + iconSize + outerPadding; }

@@ -15,6 +15,7 @@
 #include "ui/blurred_copy.h"
 #include "ui/styled_label.h"
 #include "ui/view.h"
+#include "shell/menubar/menubar_metrics.h"
 
 namespace cutefish::ui {
 class Icon;
@@ -22,16 +23,12 @@ class Icon;
 
 namespace cutefish::shell {
 
+// What a bar item needs from the bar it sits in: which way up its ink is, and a
+// way to say that its plate moved. Every number an item draws with is in
+// menubar_metrics.h, not here.
 class BarContext
 {
 public:
-    static constexpr double kIconSize = 16;
-    static constexpr double kFontPointSize = 10;
-    static constexpr double kEdgeMargin = 12;
-    static constexpr double kItemGap = 12;
-    static constexpr double kHighlightGap = 6;
-    static constexpr double kSmallSpacing = 6;
-
     virtual ~BarContext() = default;
 
     virtual bool lightContents() const = 0;
@@ -43,6 +40,15 @@ public:
 class BarItem : public ui::View
 {
 public:
+    // How strongly an item's plate is lit. Nothing is drawn for None; a hovered
+    // item is the same ink more faintly than one that is on, so a pointer can
+    // say "this answers" without saying "this is open".
+    enum class Plate {
+        None,
+        Hovered,
+        Active,
+    };
+
     explicit BarItem(BarContext *bar);
 
     void setInsets(double left, double right);
@@ -61,8 +67,11 @@ public:
     ui::PointF pressPosition() const { return m_pressPosition; }
     // In item coordinates; empty while hidden.
     ui::RectF plateRect() const;
-    bool isPlateShown() const;
+    Plate plateState() const;
+    bool isPlateShown() const { return plateState() != Plate::None; }
     ui::Color plateColor() const;
+    // The pointer is inside the item, whether or not a plate is drawn for it.
+    bool isHovered() const { return m_hovered; }
 
     // A second press gives no click when doubleClicked is set.
     std::function<void(const ui::PointerEvent &)> onClicked;
@@ -79,6 +88,7 @@ public:
 
 protected:
     void pointerEnter() override;
+    void pointerLeave() override;
     void pointerPress(const ui::PointerEvent &event) override;
     void pointerMove(const ui::PointerEvent &event) override;
     void pointerRelease(const ui::PointerEvent &event) override;
@@ -96,6 +106,7 @@ private:
     bool m_checked = false;
     bool m_contextMenuPressed = false;
     bool m_pressed = false;
+    bool m_hovered = false;
     bool m_doubleClicked = false;
     ui::MouseButton m_pressedButton = ui::MouseButton::Left;
     ui::PointF m_pressPosition;
@@ -151,7 +162,29 @@ private:
     ui::BlurredCopy *m_shadow;
     ui::Label *m_shadowText;
     ui::StyledLabel *m_label;
-    int m_weight = 400;
+    int m_weight = MenuBarMetrics::kRegularWeight;
+};
+
+// The Mori Bloom at the bar's leading edge, and nothing else: no plate, no
+// click, no menu. A view that accepts no pointer, so the bar's own row answers
+// a click made on it, which is what a mark should do.
+class BarBrand : public ui::View
+{
+public:
+    explicit BarBrand(BarContext *bar);
+
+    double preferredWidth() const { return MenuBarMetrics::brandCellWidth(); }
+    // The Bloom file being drawn, empty until the bar's ground is known.
+    const std::string &source() const { return m_source; }
+    void updateLook();
+
+protected:
+    void layout() override;
+
+private:
+    BarContext *m_bar;
+    BarIcon *m_icon = nullptr;
+    std::string m_source;
 };
 
 } // namespace cutefish::shell
