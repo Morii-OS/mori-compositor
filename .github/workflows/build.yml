@@ -21,4 +21,8 @@ jobs:
     uses: Morii-OS/.github/.github/workflows/build-component.yml@main
     with:
       dependencies: mori-icon-theme mori-toolkit mori-framework
+      # Temporary, for the 1.4 release branch only: the bar and the unlock screen
+      # resolve the mark through the toolkit's release branch, which has not merged.
+      # Removed before mori/1.4 merges into main.
+      dependency-ref: mori/1.4
       packages: xwayland sound-theme-freedesktop python3-gi gir1.2-gtk-3.0 gtk-3-examples
