@@ -330,6 +330,12 @@ DockWindow::DockWindow(Shell *shell, std::unique_ptr<Dock> dock)
         resize(false);
         m_strutSettle.start();
     }));
+    // The container has its own setting, so it has its own trigger. Like the icon size it
+    // is applied at once and lets the reserved screen edge settle after it.
+    m_subscriptions.push_back(settings.backgroundSizeChanged.connect([this] {
+        resize(false);
+        m_strutSettle.start();
+    }));
     m_subscriptions.push_back(settings.directionChanged.connect([this] {
         hideTooltip();
         resize(false);
@@ -469,7 +475,7 @@ int DockWindow::windowThickness() const
     const DockSettings &settings = m_dock->settings();
     if (!settings.magnification())
         return restWindowThickness();
-    const DockMetrics metrics = DockMetrics::forIconSize(windowIconSize());
+    const DockMetrics metrics = DockMetrics::forSizes(windowIconSize(), settings.backgroundSize());
     const int magnified = metrics.dotAreaSize()
             + std::max(metrics.iconSize, DockSettings::kLargestMagnifiedIconSize)
             + std::max(metrics.outerPadding, metrics.bounceHeight());
@@ -478,7 +484,7 @@ int DockWindow::windowThickness() const
 
 int DockWindow::restWindowThickness() const
 {
-    const DockMetrics metrics = DockMetrics::forIconSize(windowIconSize());
+    const DockMetrics metrics = DockMetrics::forSizes(windowIconSize(), m_dock->settings().backgroundSize());
     return metrics.thickness() + metrics.bounceRoom();
 }
 

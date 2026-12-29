@@ -124,9 +124,9 @@ void DockWindow::updateMetrics(bool animate)
         return metrics.length(itemCount) + separatorCount * metrics.sectionExtent() <= bound - 2 * room;
     };
 
-    DockMetrics metrics = DockMetrics::forIconSize(settings.iconSize());
+    DockMetrics metrics = DockMetrics::forSizes(settings.iconSize(), settings.backgroundSize());
     while (output && !fits(metrics) && metrics.iconSize > 1)
-        metrics = DockMetrics::forIconSize(metrics.iconSize - 1);
+        metrics = DockMetrics::forSizes(metrics.iconSize - 1, settings.backgroundSize());
 
     animate = animate && m_applications->animationsEnabled();
     const bool changed = metrics != m_metrics;
