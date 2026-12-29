@@ -26,6 +26,7 @@ namespace cutefish::shell {
 
 class ClockItem;
 class DeviceUsage;
+class NetworkSpeed;
 class VpnNotifier;
 class ShellWindow;
 class MenuBarBackdrop;
@@ -33,6 +34,7 @@ class StatusIcon;
 class StatusItemsView;
 class StopItem;
 class SystemTrayView;
+class TextItem;
 class Wallpaper;
 
 class MenuBarWindow : public Component, public BarContext, public MenuBarLevelItems
@@ -81,6 +83,19 @@ public:
     StatusIcon *networkIcon() const { return m_network; }
     StatusIcon *batteryIcon() const { return m_battery; }
     StatusIcon *controlIcon() const { return m_control; }
+    // The bell. It carries the number the notification centre lists, which the shell
+    // pushes in through setNotificationCount() - the bar knows nothing about
+    // notifications of its own.
+    StatusIcon *notificationsIcon() const { return m_notifications; }
+    StatusIcon *brightnessIcon() const { return m_brightness; }
+    StatusIcon *themeIcon() const { return m_theme; }
+    // The rates the network-speed indicator shows.
+    TextItem *trafficItem() const { return m_traffic; }
+    // Not null: the bar owns the reader and starts it only while the indicator is
+    // shown, so a bar that does not ask for rates never reads /proc.
+    NetworkSpeed &networkSpeed() const { return *m_speed; }
+    // Below zero leaves the bell as it was.
+    void setNotificationCount(int count);
     ClockItem *clock() const { return m_clock; }
     ui::Menu *controlMenu() const { return m_controlMenu.get(); }
     bool lightContents() const override;
@@ -103,8 +118,18 @@ private:
     void updateLook();
     void updateIndicators();
     void updateBattery();
+    // The three controls 1.4 adds, each of which answers to something outside the
+    // bar: the count the centre lists, the backlight the service reports, the rates
+    // the kernel counts.
+    void updateNotifications();
+    void updateBrightness();
+    void updateTraffic();
+    void updateTheme();
     void layoutRow();
     void armClock();
+    // The display item's own popup, which is the level rather than a panel: shown by
+    // a click on the item, hidden by a second one.
+    void toggleBrightnessLevel();
     void toggleControlMenu(StatusIcon *icon, MenuBar::Control control);
     void closeControlMenu();
     MenuBarPanels *panelsFor(MenuBarPanels::Panel panel) const;
@@ -130,11 +155,18 @@ private:
     StatusItemsView *m_statusItems = nullptr;
     SystemTrayView *m_tray = nullptr;
     StatusIcon *m_volume = nullptr;
+    StatusIcon *m_brightness = nullptr;
     StatusIcon *m_bluetooth = nullptr;
     StatusIcon *m_network = nullptr;
+    TextItem *m_traffic = nullptr;
     StatusIcon *m_battery = nullptr;
+    StatusIcon *m_notifications = nullptr;
+    StatusIcon *m_theme = nullptr;
     StatusIcon *m_control = nullptr;
     ClockItem *m_clock = nullptr;
+    std::unique_ptr<NetworkSpeed> m_speed;
+    // What the centre lists, as last pushed in. Negative until the shell says.
+    int m_notificationCount = -1;
     std::unique_ptr<ui::Menu> m_controlMenu;
     StatusIcon *m_controlMenuIcon = nullptr;
     std::vector<MenuBarPanels *> m_panels;

@@ -32,7 +32,12 @@ public:
     {
         char tmpl[] = "/tmp/mori-brand-XXXXXX";
         const char *made = ::mkdtemp(tmpl);
-        ASSERT_TRUE(made != nullptr);
+        // ASSERT_* is out of the question here: it returns a value, and a constructor
+        // has none to return. A directory that could not be made leaves the set empty,
+        // which is what the caller's next assertion reports.
+        EXPECT_TRUE(made != nullptr);
+        if (!made)
+            return;
         dir = made;
         if (const char *saved = ::getenv("MORI_BRAND_DIR"))
             previous = saved;
@@ -47,6 +52,8 @@ public:
 
     ~ScopedBrandDirectory()
     {
+        if (dir.empty())
+            return;
         for (const char *stem : {"mori-bloom", "mori-bloom-symbolic", "mori-bloom-micro"}) {
             for (const char *ink : {"-dark", "-light", ""})
                 ::remove((dir + '/' + std::string(stem) + ink + ".svg").c_str());

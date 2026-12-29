@@ -21,6 +21,8 @@ add_library(cutefish-shell-menubar STATIC
     power_actions.h
     menu_bar.cpp
     menu_bar.h
+    network_speed.cpp
+    network_speed.h
     status_notifier_item.cpp
     status_notifier_item.h
     status_notifier_watcher.cpp

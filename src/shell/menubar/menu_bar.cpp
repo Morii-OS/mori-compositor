@@ -27,9 +27,9 @@ static const base::LogCategory cfMenuBar("cutefish.shell.menubar");
 namespace {
 
 // One row per control, in the order of MenuBar::Control: the name the D-Bus
-// method and Settings use, the key shell.conf remembers it under, and whether the
-// shipped bar showed it. The keys are the 1.2 spellings, kept on purpose - a user
-// who turned the battery off three releases ago is not asked again.
+// method and Settings use, the key shell.conf remembers it under, and whether the bar
+// shows it before anyone says otherwise. The keys are the 1.2 spellings, kept on
+// purpose - a user who turned the battery off three releases ago is not asked again.
 struct ControlInfo
 {
     const char *name;
@@ -220,7 +220,7 @@ void MenuBar::setControlShown(Control control, bool shown)
     if (shown == m_controlShown[index])
         return;
     m_controlShown[index] = shown;
-    writeSettings(m_settingsPath, [key = kControlKeys[index], shown](base::Settings &settings) {
+    writeSettings(m_settingsPath, [key = controlInfo(control).key, shown](base::Settings &settings) {
         settings.setValue(key, shown);
     });
     controlsChanged();
@@ -253,6 +253,14 @@ void MenuBar::setDarkMode(bool dark)
     // bar's own state follows from its signal, so an item cannot end up showing an
     // appearance the desktop did not agree to.
     m_appearance.send("setDarkMode", dark);
+}
+
+void MenuBar::setDarkModeReportedForTesting(bool dark)
+{
+    if (dark == m_darkMode)
+        return;
+    m_darkMode = dark;
+    darkModeChanged();
 }
 
 void MenuBar::followAppearance()

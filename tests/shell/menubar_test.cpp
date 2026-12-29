@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <tuple>
 
 #include <gtest/gtest.h>
@@ -24,6 +25,7 @@
 #include "shell/menubar/mpris.h"
 #include "shell/menubar/menu_bar.h"
 #include "shell/menubar/menubar_metrics.h"
+#include "shell/menubar/network_speed.h"
 #include "shell/menubar/status_notifier_watcher.h"
 #include "shell/menubar/system_tray_model.h"
 #include "shell/menubar/vpn_notifier.h"
@@ -998,4 +1000,125 @@ TEST(MenuBarTest, PlaybackShortcutsControlCurrentPlayerAndNoPlayerIsHarmless)
         caller.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", method);
     ASSERT_TRUE(test::runUntil([&] { return music.calls.size() == 5; }));
     EXPECT_EQ((std::vector<std::string>{"PlayPause", "Pause", "Previous", "Next", "Stop"}), music.calls);
+}
+
+TEST(NetworkSpeedTest, TheDefaultRouteIsTheOneTheKernelWouldUse)
+{
+    // The header names the columns instead of filling them; a link-local and a loopback
+    // route both have a zero destination in the second column only by coincidence of
+    // the mask, and neither is a default.
+    const std::string routes =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+            "wlan0\t0000FEA9\t00000000\t0001\t0\t0\t300\tFFFFFF00\t0\t0\t0\n"
+            "lo\t00000000\t00000000\t0008\t0\t0\t0\t00000000\t0\t0\t0\n";
+    EXPECT_EQ("", shell::NetworkSpeed::defaultInterface(routes));
+
+    // Two defaults: the lower metric wins, which is what the kernel's own choice is.
+    const std::string two = routes +
+            "wlan0\t00000000\t010116AC\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+            "eth0\t00000000\t016E1FAC\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
+    EXPECT_EQ("eth0", shell::NetworkSpeed::defaultInterface(two));
+
+    // A default route that is not up is not a route.
+    const std::string down = routes + "eth0\t00000000\t016E1FAC\t0002\t0\t0\t100\t00000000\t0\t0\t0\n";
+    EXPECT_EQ("", shell::NetworkSpeed::defaultInterface(down));
+}
+
+TEST(NetworkSpeedTest, TheCountersAreTheOnesForTheNamedInterface)
+{
+    const std::string dev =
+            "Inter-|   Receive                                                |  Transmit\n"
+            " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
+            "    lo: 1111111   22222    0    0    0     0          0         0  1111111   22222    0    0    0     0       0          0\n"
+            "wlan0: 33333333  44444    0    0    0     0          0         0   5555555   66666    0    0    0     0       0          0\n";
+    unsigned long long received = 0, sent = 0;
+    // The name is padded out to a fixed width, so it is the word before the colon.
+    ASSERT_TRUE(shell::NetworkSpeed::counters(dev, "wlan0", received, sent));
+    EXPECT_EQ(33333333ull, received);
+    EXPECT_EQ(5555555ull, sent);
+    ASSERT_TRUE(shell::NetworkSpeed::counters(dev, "lo", received, sent));
+    EXPECT_EQ(1111111ull, received);
+    // A card that is not in the file has no counters, which is not the same as zero.
+    EXPECT_FALSE(shell::NetworkSpeed::counters(dev, "docker7", received, sent));
+}
+
+TEST(NetworkSpeedTest, TheRatesAreSaidInUnitsTheRowCanHold)
+{
+    using shell::NetworkSpeed;
+    EXPECT_EQ("0 B/s", NetworkSpeed::format(0));
+    // Nothing is invented below a byte, and a byte is not rounded up to a kilobyte.
+    EXPECT_EQ("512 B/s", NetworkSpeed::format(512));
+    EXPECT_EQ("1023 B/s", NetworkSpeed::format(1023));
+    EXPECT_EQ("1.0 KB/s", NetworkSpeed::format(1024));
+    EXPECT_EQ("1.5 KB/s", NetworkSpeed::format(1536));
+    EXPECT_EQ("14 KB/s", NetworkSpeed::format(14 * 1024));
+    EXPECT_EQ("1.4 MB/s", NetworkSpeed::format(1.4 * 1024 * 1024));
+    EXPECT_EQ("3.0 GB/s", NetworkSpeed::format(3.0 * 1024 * 1024 * 1024));
+    // Past the last unit the number keeps counting rather than saying "TB/s" it has no
+    // column for, and a negative reading is not a rate at all.
+    EXPECT_EQ("1024 GB/s", NetworkSpeed::format(1024.0 * 1024 * 1024 * 1024));
+    EXPECT_EQ("0 B/s", NetworkSpeed::format(-5));
+}
+
+TEST(NetworkSpeedTest, ARateIsTwoSamplesOfOneInterfaceAndNothingElse)
+{
+    // The kernel's own column layout, shortened to two interfaces: a row is nine
+    // numbers, of which the first is received bytes and the ninth is sent.
+    const std::string routeWlan =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\n"
+            "wlan0\t00000000\t010116AC\t0003\t0\t0\t600\n";
+    const std::string routeEth =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\n"
+            "eth0\t00000000\t016E1FAC\t0003\t0\t0\t100\n";
+    const std::string routeNone =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\n"
+            "lo\t00000000\t00000000\t0008\t0\t0\t0\n";
+    const auto dev = [](const std::string &interface, unsigned long long in, unsigned long long out) {
+        return "Inter-|   Receive                |  Transmit\n"
+               " face |bytes packets errs drop fifo frame compressed multicast|bytes packets\n"
+               + interface + ": " + std::to_string(in) + " 10 0 0 0 0 0 0 " + std::to_string(out) + "\n";
+    };
+
+    test::TemporaryDirectory directory;
+    directory.write("net/route", routeWlan);
+    directory.write("net/dev", dev("wlan0", 1000, 500));
+    int changes = 0;
+    shell::NetworkSpeed speed(directory.path());
+    const auto subscription = speed.changed.connect([&changes] { ++changes; });
+    speed.sample();
+    // One sample says where traffic goes, not how fast it went, and an unchanged
+    // reading is not something to tell the bar about.
+    EXPECT_FALSE(speed.rate().known);
+    EXPECT_EQ(0, changes);
+
+    directory.write("net/dev", dev("wlan0", 3000, 700));
+    speed.sample();
+    ASSERT_TRUE(speed.rate().known);
+    EXPECT_GT(speed.rate().down, 0);
+    // 2000 bytes in over 200 out, in the same interval.
+    EXPECT_GT(speed.rate().down, speed.rate().up);
+    EXPECT_EQ(1, changes);
+
+    // The route moved to another card: the difference between two interfaces' counters
+    // is not a rate, so the reading starts again.
+    directory.write("net/route", routeEth);
+    directory.write("net/dev", dev("eth0", 9000, 900));
+    speed.sample();
+    EXPECT_FALSE(speed.rate().known);
+    EXPECT_EQ(2, changes);
+
+    // Counters that went backwards - a card recreated, a reboot, a wrap - are the same
+    // story. The row shows zero rather than a negative rate.
+    directory.write("net/dev", dev("eth0", 100, 90));
+    speed.sample();
+    ASSERT_TRUE(speed.rate().known);
+    EXPECT_DOUBLE_EQ(0, speed.rate().down);
+    EXPECT_DOUBLE_EQ(0, speed.rate().up);
+    EXPECT_EQ(3, changes);
+
+    // No default route at all, and the indicator has nothing to report.
+    directory.write("net/route", routeNone);
+    speed.sample();
+    EXPECT_FALSE(speed.rate().known);
+    EXPECT_EQ(4, changes);
 }

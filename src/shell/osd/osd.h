@@ -119,6 +119,8 @@ public:
     void keyboardBrightnessDown();
 
     void setBarItems(MenuBarLevelItems *items) override;
+    // The bar's display item asks for the slider without a key press moving it.
+    void presentLevel(MenuBarLevelItems::Level level) override;
     // Whether full-screen content covers the bar on that output; hung from
     // the bar it then centres itself where the bar would be.
     void setBarCovered(std::function<bool(const base::Rect &output)> covered) { m_barCovered = std::move(covered); }

@@ -49,6 +49,16 @@ void Brightness::setValue(int value)
     m_proxy.send("setValue", int32_t(value));
 }
 
+void Brightness::setReportedForTesting(int value, bool enabled)
+{
+    const bool wasEnabled = m_enabled;
+    m_value = value;
+    m_enabled = enabled;
+    if (wasEnabled != enabled)
+        enabledChanged();
+    valueChanged();
+}
+
 KeyboardBrightness::KeyboardBrightness(dbus::Connection *bus)
     : m_proxy(bus, "org.freedesktop.UPower", "/org/freedesktop/UPower/KbdBacklight",
               "org.freedesktop.UPower.KbdBacklight")

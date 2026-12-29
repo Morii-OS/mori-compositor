@@ -328,8 +328,9 @@ std::optional<MenuBarLevelItems::Level> Osd::levelOf(Kind kind)
     return std::nullopt;
 }
 
-// The volume hangs from the Sound item where the bar shows one; every other
-// level, and the volume without it, from the Control Center's.
+// The volume hangs from the Sound item where the bar shows one; the display level
+// hangs from the bar's own brightness item where it shows one. Every other level, and
+// either without its item, hangs from the Control Center's.
 std::optional<MenuBarLevelItems::Item> Osd::item() const
 {
     if (!m_items || barCovered())
@@ -337,6 +338,8 @@ std::optional<MenuBarLevelItems::Item> Osd::item() const
     using Item = MenuBarLevelItems::Item;
     if (m_kind == Kind::Volume && m_items->levelAnchor(Item::Sound))
         return Item::Sound;
+    if (m_kind == Kind::Brightness && m_items->levelAnchor(Item::Brightness))
+        return Item::Brightness;
     if (m_items->levelAnchor(Item::ControlCenter))
         return Item::ControlCenter;
     return std::nullopt;
@@ -480,6 +483,21 @@ void Osd::setBarItems(MenuBarLevelItems *items)
     m_items = items;
     if (m_hung && isShown())
         present(m_kind);
+}
+
+// A bar item asks to be looked at, not moved. Nothing is stepped and nothing is
+// written to the service: the module shows the level as the service reports it, and
+// the slider in it is what changes it. Without the hardware for the level - no sink,
+// no backlight - there is nothing honest to show, so the item is left alone.
+void Osd::presentLevel(MenuBarLevelItems::Level level)
+{
+    if (level == MenuBarLevelItems::Level::Volume) {
+        if (m_levels->hasSink())
+            present(Kind::Volume);
+    } else if (level == MenuBarLevelItems::Level::Display) {
+        if (m_levels->brightnessEnabled())
+            present(Kind::Brightness);
+    }
 }
 
 void Osd::dismiss()

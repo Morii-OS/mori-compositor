@@ -44,8 +44,13 @@ public:
 class MenuBarLevelItems
 {
 public:
+    // One per place a level can hang from. Brightness is the bar's own display item,
+    // which the media keys and a click on it both land a slider under; where the bar
+    // shows no such item the level falls back to the Control Center's cell, as every
+    // level but the volume's already does.
     enum class Item {
         Sound,
+        Brightness,
         ControlCenter,
     };
     // The levels a panel on the bar has controls for.
@@ -75,6 +80,10 @@ public:
     virtual void setBarItems(MenuBarLevelItems *items) = 0;
     // The bar opened something else.
     virtual void dismiss() = 0;
+    // The bar's own item asks to be shown: the level as it stands now, with the
+    // slider ready to move it, and no step taken. A popup that has no such level -
+    // a build with no display item, say - shows nothing.
+    virtual void presentLevel(MenuBarLevelItems::Level level) { (void)level; }
 };
 
 class MenuBarIndicators

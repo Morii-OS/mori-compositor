@@ -38,6 +38,7 @@ public:
 
     const std::string &iconName() const { return m_iconName; }
     const std::string &glyph() const { return m_glyph; }
+    const std::string &label() const { return m_label; }
 
     double preferredWidth() const;
     std::function<void()> onPreferredWidthChanged;
@@ -77,6 +78,28 @@ protected:
     void layout() override;
 
 private:
+    BarLabel *m_label;
+};
+
+// A number in the middle of the bar, with an ordinary cell around it. The clock is
+// the bar's last cell and takes the edge margin as its inset, which is why it is not
+// this; the traffic rate is a cell in the row like any other.
+class TextItem : public BarItem
+{
+public:
+    TextItem(BarContext *bar, std::string name);
+
+    void setText(const std::string &text);
+    const std::string &text() const { return m_text; }
+    double preferredWidth() const;
+    void updateLook();
+    std::function<void()> onPreferredWidthChanged;
+
+protected:
+    void layout() override;
+
+private:
+    std::string m_text;
     BarLabel *m_label;
 };
 

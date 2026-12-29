@@ -38,8 +38,10 @@ public:
     // shell.conf use; the keys keep the spellings 1.2 and 1.3 wrote, so an
     // upgrade does not answer for a choice the user never made - ShowWiFi stays
     // the network menu's key even though the control is now called by what it
-    // opens. All but Bluetooth and the three that 1.4 adds are shown by default,
-    // because the shipped bar had the first five and never had the last three.
+    // opens. Everything the 1.3 bar drew is shown by default, and so is the bell,
+    // which is the notification centre's own door. Bluetooth and the three cells
+    // 1.4 adds are not: a bar that grew cells nobody asked for on upgrade moved the
+    // cells its user was aiming at, and these are here to be chosen.
     enum class Control {
         Network,
         Sound,
@@ -122,6 +124,10 @@ public:
     // honest when the schedule or Settings moves the appearance underneath it.
     bool darkMode() const { return m_darkMode; }
     void setDarkMode(bool dark);
+
+    // For the bar's tests: the appearance the service would have reported, without a
+    // service to report it. Nothing in a session calls this.
+    void setDarkModeReportedForTesting(bool dark);
 
     base::Signal<> darkModeChanged;
 

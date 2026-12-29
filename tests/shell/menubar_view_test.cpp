@@ -40,6 +40,7 @@
 #include "shell/wallpaper/wallpaper.h"
 #include "shell/menubar/menu_bar_window.h"
 #include "shell/menubar/menubar_metrics.h"
+#include "shell/menubar/network_speed.h"
 #include "shell/menubar/status_icon.h"
 #include "shell/menubar/status_items_view.h"
 #include "shell/menubar/system_tray_view.h"
@@ -89,7 +90,10 @@ public:
 class FakePanels final : public shell::MenuBarPanels
 {
 public:
-    bool hasPanel(Panel panel) const override { return panel != Panel::NotificationCenter; }
+    bool hasPanel(Panel panel) const override
+    {
+        return panel != Panel::NotificationCenter || m_supportsCentre;
+    }
 
     void openPanel(Panel panel, shell::ShellWindow *bar, const base::Rect &anchor) override
     {
@@ -116,6 +120,9 @@ public:
     int closes = 0;
     shell::ShellWindow *lastBar = nullptr;
     base::Rect lastAnchor;
+    // Whether this is the notification centre's owner, which the real one is and the
+    // bar's other panels' owner is not.
+    bool m_supportsCentre = false;
 
 private:
     Panel m_open = Panel::ControlCenter;
@@ -1001,9 +1008,16 @@ class FakeLevelPopup final : public shell::MenuBarLevelPopup
 public:
     void setBarItems(shell::MenuBarLevelItems *items) override { this->items = items; }
     void dismiss() override { ++dismissed; }
+    void presentLevel(shell::MenuBarLevelItems::Level level) override
+    {
+        ++presented;
+        this->level = level;
+    }
 
     shell::MenuBarLevelItems *items = nullptr;
     int dismissed = 0;
+    int presented = 0;
+    std::optional<shell::MenuBarLevelItems::Level> level;
 };
 
 TEST_F(MenuBarViewTest, AKeysLevelPopupHangsFromItsItemAndLightsIt)
@@ -1056,6 +1070,158 @@ TEST_F(MenuBarViewTest, AKeysLevelPopupHangsFromItsItemAndLightsIt)
     bar->setLevelPopup(nullptr);
     EXPECT_EQ(nullptr, popup.items);
     bar->removePanels(&panels);
+}
+
+TEST_F(MenuBarViewTest, TheBellCountsWhatTheCentreListsAndIsItsDoor)
+{
+    FakePanels panels;
+    panels.m_supportsCentre = true;
+    bar->addPanels(&panels);
+    frame();
+
+    // The bell is on the bar from the first release that ships it, and it is the cell
+    // named for the centre.
+    ASSERT_TRUE(bar->notificationsIcon()->isVisible());
+    EXPECT_EQ("notifications", bar->notificationsIcon()->iconName());
+    // Nothing has arrived, so nothing is claimed: the count is the number the panel
+    // lists, and an empty list gets no number rather than a zero.
+    EXPECT_TRUE(bar->notificationsIcon()->label().empty());
+
+    bar->setNotificationCount(3);
+    EXPECT_EQ("3", bar->notificationsIcon()->label());
+    // A history holds 200, and a fourth digit would push the whole row about.
+    bar->setNotificationCount(140);
+    EXPECT_EQ("99+", bar->notificationsIcon()->label());
+    bar->setNotificationCount(0);
+    EXPECT_TRUE(bar->notificationsIcon()->label().empty());
+    // A count the shell has not pushed is not a count of zero.
+    bar->setNotificationCount(7);
+    bar->setNotificationCount(-1);
+    EXPECT_EQ("7", bar->notificationsIcon()->label());
+
+    const ui::RectF bell = onScreen(bar->notificationsIcon());
+    click(bell.x + bell.width / 2, 16);
+    ASSERT_EQ(1u, panels.opened.size());
+    EXPECT_EQ(Panel::NotificationCenter, panels.opened.front());
+    // The centre hangs from the bell while the bell is on the bar, and the clock is not
+    // lit for a panel it did not open.
+    EXPECT_TRUE(bar->notificationsIcon()->isChecked());
+    EXPECT_FALSE(bar->clock()->isChecked());
+    EXPECT_NEAR(bell.x, double(panels.lastAnchor.x()), 1);
+
+    click(bell.x + bell.width / 2, 16);
+    EXPECT_FALSE(bar->notificationsIcon()->isChecked());
+
+    // With the bell switched off the centre goes back to the clock, which is the door
+    // 1.2 and 1.3 had and what their users' shell.conf files still describe.
+    bar->menuBar().setControlShown(shell::MenuBar::Control::Notifications, false);
+    frame();
+    EXPECT_FALSE(bar->notificationsIcon()->isVisible());
+    const ui::RectF clock = onScreen(bar->clock());
+    click(clock.x + clock.width / 2, 16);
+    ASSERT_EQ(2u, panels.opened.size());
+    EXPECT_EQ(Panel::NotificationCenter, panels.opened.back());
+    EXPECT_TRUE(bar->clock()->isChecked());
+    EXPECT_FALSE(bar->notificationsIcon()->isChecked());
+
+    bar->menuBar().setControlShown(shell::MenuBar::Control::Notifications, true);
+    frame();
+    EXPECT_TRUE(bar->notificationsIcon()->isVisible());
+    EXPECT_EQ("7", bar->notificationsIcon()->label());
+    bar->removePanels(&panels);
+}
+
+TEST_F(MenuBarViewTest, TheDisplayItemIsThereOnlyWhenTheMachineHasABacklight)
+{
+    using Control = shell::MenuBar::Control;
+    using Item = shell::MenuBarLevelItems::Item;
+    using Level = shell::MenuBarLevelItems::Level;
+    FakeLevelPopup popup;
+    bar->setLevelPopup(&popup);
+    frame();
+
+    // Off by default, because a bar that grew a new cell on every upgrade moved the
+    // cells its user was aiming at.
+    EXPECT_FALSE(bar->brightnessIcon()->isVisible());
+    bar->menuBar().setControlShown(Control::Brightness, true);
+    frame();
+    // Still hidden: this test machine reports no backlight, and an item that opens a
+    // slider over a level nothing can move is what 1.4 is meant to have removed.
+    EXPECT_FALSE(bar->brightnessIcon()->isVisible());
+    EXPECT_FALSE(bar->levelAnchor(Item::Brightness));
+
+    bar->menuBar().brightness().setReportedForTesting(60, true);
+    frame();
+    ASSERT_TRUE(bar->brightnessIcon()->isVisible());
+    EXPECT_EQ("60%", bar->brightnessIcon()->label());
+    ASSERT_TRUE(bar->levelAnchor(Item::Brightness));
+
+    // A click shows the level as it stands. Nothing is stepped, so asking to look at
+    // the brightness is not a way of changing it.
+    const ui::RectF cell = onScreen(bar->brightnessIcon());
+    click(cell.x + cell.width / 2, 16);
+    EXPECT_EQ(1, popup.presented);
+    ASSERT_TRUE(popup.level.has_value());
+    EXPECT_EQ(Level::Display, *popup.level);
+    bar->showLevel(Item::Brightness);
+    EXPECT_TRUE(bar->brightnessIcon()->isChecked());
+    bar->showLevel(std::nullopt);
+    EXPECT_FALSE(bar->brightnessIcon()->isChecked());
+
+    // The level the keys report is what the item says.
+    bar->menuBar().brightness().setReportedForTesting(15, true);
+    frame();
+    EXPECT_EQ("15%", bar->brightnessIcon()->label());
+    // And the backlight going away takes the cell with it.
+    bar->menuBar().brightness().setReportedForTesting(15, false);
+    frame();
+    EXPECT_FALSE(bar->brightnessIcon()->isVisible());
+
+    bar->setLevelPopup(nullptr);
+}
+
+TEST_F(MenuBarViewTest, TheRatesAndTheAppearanceAnswerToTheirControls)
+{
+    using Control = shell::MenuBar::Control;
+    frame();
+
+    // Neither is on the bar until it is asked for, and the reader behind the rates does
+    // not run while nothing shows them.
+    EXPECT_FALSE(bar->trafficItem()->isVisible());
+    EXPECT_FALSE(bar->themeIcon()->isVisible());
+    EXPECT_FALSE(bar->networkSpeed().isRunning());
+
+    bar->menuBar().setControlShown(Control::NetworkSpeed, true);
+    frame();
+    EXPECT_TRUE(bar->networkSpeed().isRunning());
+    // A rate needs two samples of one interface, so the first frame has nothing to
+    // claim; the cell appears when there is a number in it.
+    EXPECT_EQ(bar->networkSpeed().rate().known, bar->trafficItem()->isVisible());
+
+    bar->menuBar().setControlShown(Control::NetworkSpeed, false);
+    frame();
+    EXPECT_FALSE(bar->networkSpeed().isRunning());
+    EXPECT_FALSE(bar->trafficItem()->isVisible());
+
+    // The appearance: the cell says which one the session is in, and the click asks the
+    // service for the other. The bar's own answer only follows from what the service
+    // reports back, so the label here moves with the report and not with the click.
+    bar->menuBar().setControlShown(Control::Theme, true);
+    frame();
+    ASSERT_TRUE(bar->themeIcon()->isVisible());
+    EXPECT_EQ("Light", bar->themeIcon()->label());
+    const ui::RectF cell = onScreen(bar->themeIcon());
+    click(cell.x + cell.width / 2, 16);
+    EXPECT_EQ("Light", bar->themeIcon()->label());
+
+    bar->menuBar().setDarkModeReportedForTesting(true);
+    frame();
+    EXPECT_EQ("Dark", bar->themeIcon()->label());
+    EXPECT_TRUE(bar->menuBar().darkMode());
+
+    bar->menuBar().setControlShown(Control::Theme, false);
+    frame();
+    EXPECT_FALSE(bar->themeIcon()->isVisible());
 }
 
 TEST(MenuPopupTest, LabelsLoseTheirMnemonics)

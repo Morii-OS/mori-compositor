@@ -25,6 +25,7 @@
 #include "shell/menubar/clock_format.h"
 #include "shell/menubar/device_usage.h"
 #include "shell/menubar/menu_bar_backdrop.h"
+#include "shell/menubar/network_speed.h"
 #include "shell/menubar/status_icon.h"
 #include "shell/menubar/status_items_view.h"
 #include "shell/menubar/system_tray_view.h"
@@ -173,11 +174,55 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
         icon->onPreferredWidthChanged = [this] { layoutRow(); };
         return icon;
     };
+    // An item that opens no panel: a level, or the appearance. Right-click still gives
+    // it the same menu every other item has, because "take this off the bar" is a
+    // question any of them answers to.
+    const auto plainIcon = [this](const char *name, MenuBar::Control control) {
+        StatusIcon *icon = m_root->addChild<StatusIcon>(this);
+        icon->setName(name);
+        icon->onClicked = [this, icon, control](const ui::PointerEvent &event) {
+            if (event.button == ui::MouseButton::Right)
+                toggleControlMenu(icon, control);
+        };
+        icon->onPreferredWidthChanged = [this] { layoutRow(); };
+        return icon;
+    };
     m_volume = statusIcon("volume", Panel::Volume, MenuBar::Control::Sound);
+    // The screen's brightness is a level like the sound's, and until now the only way
+    // to move it was the keyboard's own keys. The item is the same slider those keys
+    // show, hung from the cell that says how far the screen is already up, so a
+    // machine with no backlight gets no item at all rather than a dead one.
+    m_brightness = plainIcon("brightness", MenuBar::Control::Brightness);
+    m_brightness->setIconName("brightness");
+    m_brightness->onClicked = [this](const ui::PointerEvent &event) {
+        if (event.button == ui::MouseButton::Right) {
+            toggleControlMenu(m_brightness, MenuBar::Control::Brightness);
+            return;
+        }
+        toggleBrightnessLevel();
+    };
     m_bluetooth = statusIcon("bluetooth", Panel::Bluetooth, MenuBar::Control::Bluetooth);
     m_network = statusIcon("network", Panel::Network, MenuBar::Control::Network);
+    // The rates the network the cell before it names is carrying.
+    m_traffic = m_root->addChild<TextItem>(this, "network-speed");
+    m_traffic->onPreferredWidthChanged = [this] { layoutRow(); };
     m_battery = statusIcon("battery", Panel::Battery, MenuBar::Control::Battery);
     m_battery->setIconWidth(MenuBarMetrics::batteryIconWidth());
+    m_notifications = statusIcon("notifications", Panel::NotificationCenter, MenuBar::Control::Notifications);
+    m_notifications->setIconName("notifications");
+    m_theme = plainIcon("theme", MenuBar::Control::Theme);
+    m_theme->setIconName("dark-mode");
+    m_theme->onClicked = [this](const ui::PointerEvent &event) {
+        if (event.button == ui::MouseButton::Right) {
+            toggleControlMenu(m_theme, MenuBar::Control::Theme);
+            return;
+        }
+        // The appearance service is what says yes, and what tells everything else -
+        // including this bar, whose own copy of the answer only follows from its
+        // signal. So the item cannot end up showing an appearance the desktop refused.
+        closePopups();
+        m_menuBar->setDarkMode(!m_menuBar->darkMode());
+    };
     m_control = statusIcon("control", Panel::ControlCenter, std::nullopt);
     m_control->setIconName("control");
     m_clock = m_root->addChild<ClockItem>(this);
@@ -200,10 +245,19 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
     Battery &battery = m_menuBar->battery();
     m_subscriptions.push_back(battery.changed.connect([this] { updateBattery(); }));
     m_subscriptions.push_back(battery.showPercentageChanged.connect([this] { updateBattery(); }));
+    Brightness &brightness = m_menuBar->brightness();
+    m_subscriptions.push_back(brightness.valueChanged.connect([this] { updateBrightness(); }));
+    m_subscriptions.push_back(brightness.enabledChanged.connect([this] { updateBrightness(); }));
+    m_speed = std::make_unique<NetworkSpeed>();
+    m_subscriptions.push_back(m_speed->changed.connect([this] { updateTraffic(); }));
     m_subscriptions.push_back(m_menuBar->powerProfiles().activeProfileChanged.connect([this] { updateBattery(); }));
     m_subscriptions.push_back(m_menuBar->controlsChanged.connect([this] {
         updateBattery();
         updateIndicators();
+        updateBrightness();
+        updateTraffic();
+        updateNotifications();
+        updateTheme();
     }));
 
     m_subscriptions.push_back(m_menuBar->backgroundChanged.connect([this] {
@@ -218,7 +272,12 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
         updateLook();
         updatePlateBlur();
     }));
-    m_subscriptions.push_back(m_menuBar->darkModeChanged.connect([this] { updateLook(); }));
+    m_subscriptions.push_back(m_menuBar->darkModeChanged.connect([this] {
+        // The item's label is the answer, so it moves with the appearance and not with
+        // the click that asked for it.
+        updateTheme();
+        updateLook();
+    }));
     m_subscriptions.push_back(m_backdrop->changed.connect([this] { updateLook(); }));
     if (bus)
         setDeviceUsage(DeviceUsage::create(&m_shell->tasks()));
@@ -229,6 +288,10 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
     updateGeometry();
     updateBattery();
     updateIndicators();
+    updateBrightness();
+    updateNotifications();
+    updateTheme();
+    updateTraffic();
     updateLook();
     updateClock();
     m_window->show();
@@ -359,8 +422,10 @@ void MenuBarWindow::updateLook()
     if (wm::StatusItems *items = m_shell->windowManager() ? m_shell->windowManager()->statusItems() : nullptr) {
         items->setAppearance(light, textColor().argb());
     }
-    for (StatusIcon *icon : {m_volume, m_bluetooth, m_network, m_battery, m_control})
+    for (StatusIcon *icon : {m_volume, m_brightness, m_bluetooth, m_network, m_battery, m_notifications, m_theme,
+                             m_control})
         icon->updateLook();
+    m_traffic->updateLook();
     m_clock->updateLook();
     m_recording->updateLook();
     m_agentControl->updateLook();
@@ -463,6 +528,71 @@ void MenuBarWindow::updateIndicators()
     layoutRow();
 }
 
+// The count the notification centre lists, pushed in by the shell through
+// setNotificationCount(). Zero leaves the bell alone rather than showing "0": the
+// number is there to say there is something to read, and a zero says there is not.
+void MenuBarWindow::updateNotifications()
+{
+    m_notifications->setLabel(m_notificationCount > 0
+                                      ? (m_notificationCount > 99 ? "99+" : std::to_string(m_notificationCount))
+                                      : std::string());
+    layoutRow();
+}
+
+void MenuBarWindow::setNotificationCount(int count)
+{
+    if (count < 0 || count == m_notificationCount)
+        return;
+    m_notificationCount = count;
+    updateNotifications();
+}
+
+// The backlight, as the service reports it. No backlight, no item: an icon that opens
+// a slider over a level nothing can move is the kind of control this release exists to
+// remove, and the cell is better spent on the levels the machine has.
+void MenuBarWindow::updateBrightness()
+{
+    Brightness &brightness = m_menuBar->brightness();
+    m_brightness->setLabel(brightness.isEnabled() ? std::to_string(brightness.value()) + "%" : std::string());
+    m_brightness->setVisible(brightness.isEnabled() && m_menuBar->isControlShown(MenuBar::Control::Brightness));
+    layoutRow();
+}
+
+// The rates the kernel counts, with the reader running only while the control is on -
+// a bar that shows no rates never opens /proc for them.
+void MenuBarWindow::updateTraffic()
+{
+    const bool wanted = m_menuBar->isControlShown(MenuBar::Control::NetworkSpeed);
+    if (wanted)
+        m_speed->start();
+    else
+        m_speed->stop();
+    const NetworkSpeed::Rate &rate = m_speed->rate();
+    if (wanted && rate.known)
+        m_traffic->setText("↓ " + NetworkSpeed::format(rate.down) + "   ↑ " + NetworkSpeed::format(rate.up));
+    m_traffic->setVisible(wanted && rate.known);
+    layoutRow();
+}
+
+// Which appearance the session is in, which is the answer the click asks for; the bar
+// does not decide it, so the label follows the service's reply rather than the click.
+void MenuBarWindow::updateTheme()
+{
+    m_theme->setLabel(tr(m_menuBar->darkMode() ? "Dark" : "Light"));
+    layoutRow();
+}
+
+void MenuBarWindow::toggleBrightnessLevel()
+{
+    const bool lit = m_levelItem == Item::Brightness;
+    closePopups();
+    // A second click on the item's own popup is the way everything else on the bar
+    // closes, and nothing was moved by the first one.
+    if (lit || !m_levelPopup)
+        return;
+    m_levelPopup->presentLevel(Level::Display);
+}
+
 void MenuBarWindow::setDeviceUsage(std::unique_ptr<DeviceUsage> usage)
 {
     m_deviceUsageChanged.reset();
@@ -514,6 +644,15 @@ void MenuBarWindow::layoutRow()
     preferred(m_tray, m_tray->preferredWidth());
     for (StatusIcon *icon : {m_volume, m_bluetooth, m_network, m_battery, m_control})
         preferred(icon, icon->preferredWidth());
+    // The bell and the appearance are on the bar whenever their control is: unlike the
+    // battery, the network and the backlight, nothing the machine can do takes them
+    // away, so their visibility is the setting and nothing else.
+    m_notifications->setVisible(m_menuBar->isControlShown(MenuBar::Control::Notifications));
+    m_theme->setVisible(m_menuBar->isControlShown(MenuBar::Control::Theme));
+    preferred(m_brightness, m_brightness->preferredWidth());
+    preferred(m_notifications, m_notifications->preferredWidth());
+    preferred(m_theme, m_theme->preferredWidth());
+    preferred(m_traffic, m_traffic->preferredWidth());
     m_clock->setVisible(m_menuBar->isControlShown(MenuBar::Control::Clock));
     preferred(m_clock, m_clock->preferredWidth());
     m_root->requestLayout();
@@ -582,6 +721,11 @@ BarItem *MenuBarWindow::itemFor(Panel panel) const
     case Panel::Battery:
         return m_battery;
     case Panel::NotificationCenter:
+        // The bell, when the bar shows one - it is the cell named for the panel. The
+        // clock keeps opening it for a bar whose bell is switched off, which is what
+        // 1.2 and 1.3 did and what their shell.conf files still ask for.
+        if (m_notifications->isVisible())
+            return m_notifications;
         return m_clock;
     }
     return nullptr;
@@ -596,6 +740,9 @@ void MenuBarWindow::updateChecked()
                 || (panel == Panel::ControlCenter && m_levelItem == Item::ControlCenter);
         itemFor(panel)->setChecked(level || (panels && panels->isOpen(panel)));
     }
+    // The display level opens no panel of its own, so the item is lit only while the
+    // popup it asked for is up.
+    m_brightness->setChecked(m_levelItem == Item::Brightness);
 }
 
 void MenuBarWindow::setLevelPopup(MenuBarLevelPopup *popup)
@@ -611,7 +758,9 @@ void MenuBarWindow::setLevelPopup(MenuBarLevelPopup *popup)
 
 std::optional<base::Rect> MenuBarWindow::levelAnchor(Item item) const
 {
-    const StatusIcon *icon = item == Item::Sound ? m_volume : m_control;
+    const StatusIcon *icon = item == Item::Sound     ? m_volume
+                             : item == Item::Brightness ? m_brightness
+                                                        : m_control;
     if (!icon || !icon->isVisible() || icon->geometry().width <= 0)
         return std::nullopt;
     const ui::PointF origin = icon->mapToWindow({0, 0});
