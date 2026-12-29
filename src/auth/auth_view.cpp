@@ -1660,8 +1660,8 @@ void AuthScreen::layout()
     // field says less than no mark at all, and the sheet's own minimum for the
     // symbolic mark is 22 px of *its* size, not a licence to squash this one.
     constexpr double kMarkSize = 128;
-    const double bandTop = m_time->geometry().y() + m_time->geometry().height + 24;
-    double bandBottom = m_pod->geometry().y() - 12;
+    const double bandTop = m_time->geometry().y + m_time->geometry().height + 24;
+    double bandBottom = m_pod->geometry().y - 12;
     if (m_pickerOpen)
         bandBottom = std::min(bandBottom, gridTop - UserTile::kHalo - 12);
     const bool fits = bandBottom - bandTop >= kMarkSize;
