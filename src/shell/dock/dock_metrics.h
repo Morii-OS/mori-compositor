@@ -30,9 +30,10 @@ struct DockMetrics {
 
     // The background's stored range: DockSettings refuses anything outside it, so a
     // hand-edited file cannot ask for a dock a screen cannot hold. The icon range is the
-    // one Settings offers, and the floor a background can actually reach at an icon size
-    // is minimumBackgroundSize() below, which is why the smallest number here only binds
-    // for small icons.
+    // one Settings offers; the floor a background can actually reach at an icon size is
+    // minimumBackgroundSize() below, which is why the smallest number here only binds for
+    // small icons, and the ceiling is largestBackgroundSize(), which lets a container the
+    // icons themselves once drew back through without being cut down around them.
     static constexpr int kSmallestIconSize = 32;
     static constexpr int kLargestIconSize = 128;
     static constexpr int kSmallestBackgroundSize = 48;
