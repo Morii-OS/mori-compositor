@@ -499,6 +499,11 @@ TEST_F(MenuBarViewTest, AnIconTogglesItsPanelUnderItsPlate)
 {
     FakePanels panels;
     bar->addPanels(&panels);
+    // This is the bar with its band turned off: what is lit is a plate, so the plate is
+    // the surface's one glass. With the band on - 1.4's unset default - the whole strip
+    // is the glass and no plate asks for one, which its own test says.
+    bar->menuBar().setBackgroundShown(false);
+    frame();
     const ui::RectF control = onScreen(bar->controlIcon());
     click(control.x + 20, 16);
     ASSERT_EQ(1u, panels.opened.size());
@@ -518,7 +523,13 @@ TEST_F(MenuBarViewTest, AnIconTogglesItsPanelUnderItsPlate)
     };
     EXPECT_EQ(blurBehind(bar->controlIcon()), surface->backgroundBlurRect());
     EXPECT_EQ(8, surface->backgroundBlurRadius());
-    EXPECT_FALSE(surface->glass().enabled);
+    // A lit plate is a lens, not a frosted pill: the bar's material, fitted to 24 px of
+    // plate, so the bend cannot be wider than half of what carries it.
+    EXPECT_TRUE(surface->glass().enabled);
+    EXPECT_FLOAT_EQ(shell::glassFixed(shell::MenuBarMetrics::kGlassBlurSigma), surface->glass().blurSigma);
+    EXPECT_FLOAT_EQ(shell::glassFixed(12), surface->glass().bevel);
+    EXPECT_FLOAT_EQ(shell::glassFixed(shell::MenuBarMetrics::kGlassSaturation), surface->glass().saturation);
+    EXPECT_GT(surface->glass().tintAlpha, 0);
     EXPECT_FALSE(surface->backgroundBlurShape().isEmpty());
     EXPECT_FALSE(wm::WindowVisualController::evaluate(*bar->window()->wmWindow()).drawOutline);
 
@@ -604,30 +615,51 @@ TEST_F(MenuBarViewTest, ThePictureBehindTheBarPicksItsColours)
     EXPECT_FALSE(bar->lightContents());
     render::setOpaqueBackdrop(std::nullopt);
     bar->backdrop().setColor(ui::Color::rgb(0xAAAAAA));
-    EXPECT_EQ((ui::Color {0, 0, 0, 0}), bar->fill());
+    // Back to the band, which is glass: the mean colour is what the ink is judged
+    // against, and it lies at the veil's own strength rather than the shipped 0.6.
+    EXPECT_EQ(ui::Color::rgb(0xAAAAAA).withAlpha(shell::MenuBarMetrics::kGlassVeilAlpha), bar->fill());
+    EXPECT_TRUE(bar->window()->surface()->glass().enabled);
     bar->backdrop().setUnavailable();
 }
 
 TEST_F(MenuBarViewTest, ItsBackgroundTakesTheWallpapersMeanColour)
 {
-    EXPECT_EQ((ui::Color {0, 0, 0, 0}), bar->fill());
     compositor::Surface *surface = bar->window()->surface();
-    EXPECT_TRUE(surface->backgroundBlurRect().isEmpty());
-    bar->menuBar().setBackgroundShown(true);
-    EXPECT_EQ(base::Rect(0, 0, bar->window()->geometry().width(), shell::MenuBarMetrics::kHeight),
+    // An unconfigured 1.4 bar shows its band, and the band is one piece of glass over
+    // the whole strip: the surface's blur is the bar's own rect - square-cornered, since
+    // the band is as wide as the desktop - extended past the screen's top edge so the
+    // lens has something beside it to bend and carries no rim along an edge no one sees.
+    ASSERT_TRUE(bar->menuBar().isBackgroundShown());
+    EXPECT_TRUE(surface->glass().enabled);
+    EXPECT_EQ(base::Rect(0, -14, bar->window()->geometry().width(), shell::MenuBarMetrics::kHeight + 14),
               surface->backgroundBlurRect());
+    EXPECT_EQ(0, surface->backgroundBlurRadius());
+    // A 32 px band keeps the shell's own 14 px bevel; only a narrower surface is cut.
+    EXPECT_FLOAT_EQ(shell::glassFixed(14), surface->glass().bevel);
+    EXPECT_FLOAT_EQ(shell::glassFixed(shell::MenuBarMetrics::kGlassDepth), surface->glass().depth);
+
+    // The veil the band keeps of the wallpaper is lighter than the shipped 0.6: a lens
+    // darkens what it bends and its tint is the band's colour, so 0.6 over both would
+    // leave the wallpaper nothing to show through.
     bar->backdrop().setColor(ui::Color::rgb(0x9CC8E2));
-    EXPECT_EQ(ui::Color::rgb(0x9CC8E2).withAlpha(0.6), bar->fill());
+    EXPECT_EQ(ui::Color::rgb(0x9CC8E2).withAlpha(shell::MenuBarMetrics::kGlassVeilAlpha), bar->fill());
     EXPECT_FALSE(bar->lightContents());
     bar->backdrop().setColor(ui::Color::rgb(0x203040));
-    EXPECT_EQ(ui::Color::rgb(0x203040).withAlpha(0.6), bar->fill());
+    EXPECT_EQ(ui::Color::rgb(0x203040).withAlpha(shell::MenuBarMetrics::kGlassVeilAlpha), bar->fill());
     EXPECT_TRUE(bar->lightContents());
 
+    // Reduce Transparency asks for no glass at all and the bar draws the solid grounds
+    // it always drew, at the shipped strength: the setting is a request to stop blending.
     render::setOpaqueBackdrop(render::Color {0.9f, 0.9f, 0.9f, 1});
     bar->backdrop().setColor(ui::Color::rgb(0x203041));
     EXPECT_EQ(ui::Color::rgb(0xDADADA), bar->fill());
+    EXPECT_FALSE(surface->glass().enabled);
+    EXPECT_EQ(base::Rect(0, 0, bar->window()->geometry().width(), shell::MenuBarMetrics::kHeight),
+              surface->backgroundBlurRect());
     render::setOpaqueBackdrop(std::nullopt);
 
+    // And a bar whose band was switched off keeps the row of cells 1.2 and 1.3 drew:
+    // nothing blurred at all until a plate is lit, which is then its own lens.
     bar->menuBar().setBackgroundShown(false);
     EXPECT_EQ((ui::Color {0, 0, 0, 0}), bar->fill());
     EXPECT_TRUE(surface->backgroundBlurRect().isEmpty());
@@ -774,6 +806,11 @@ TEST_F(MenuBarViewTest, AnItemThatLeavesTakesItsOpenMenu)
 
 TEST_F(MenuBarViewTest, ApplicationItemsSitBeforeTheTrayOnWholePixels)
 {
+    // This is about where the status-item slots end and the bar's own cells begin. The
+    // bell 1.4 adds is one of those cells and would sit exactly there, so it is switched
+    // off for the measurement - its own test says where it belongs and what it counts.
+    bar->menuBar().setControlShown(shell::MenuBar::Control::Notifications, false);
+    frame();
     std::shared_ptr<compositor::ShmPool> pool = testsupport::makePool(1 << 20);
     struct Heard {
         int height = 0;
@@ -965,6 +1002,42 @@ TEST(MenuBarMetricsTest, TheCornerRadiusIsOneNumberFittedToWhatItRounds)
     EXPECT_DOUBLE_EQ(0, M::fittedRadius(10, 0));
 }
 
+// The bar's glass, as numbers rather than as an opinion: what it is made of, and what
+// each surface it is drawn on can actually hold.
+TEST(MenuBarMetricsTest, TheBarsGlassIsOneMaterialAtTwoSizes)
+{
+    using M = shell::MenuBarMetrics;
+    // The frost is what the bar's own menus are drawn with, so a panel opened from the
+    // bar and the bar it opens under are one piece of glass. shell_data.cpp's
+    // popupGlass() is that material and its numbers are these.
+    EXPECT_DOUBLE_EQ(6, M::kGlassBlurSigma);
+    EXPECT_DOUBLE_EQ(20, M::kGlassDisplacement);
+    EXPECT_DOUBLE_EQ(0.03, M::kGlassChroma);
+    EXPECT_DOUBLE_EQ(1.2, M::kGlassSaturation);
+
+    // A band keeps the shell's own bevel; a plate, being narrower than twice it, is cut
+    // to half of itself. The depth follows its bevel's ratio, so a smaller lens is a
+    // shallower one rather than a proportion no surface has room for.
+    EXPECT_DOUBLE_EQ(14, M::fittedBevel(M::kGlassBevel, M::kHeight));
+    EXPECT_DOUBLE_EQ(12, M::fittedBevel(M::kGlassBevel, M::plateHeight()));
+    EXPECT_DOUBLE_EQ(0, M::fittedBevel(M::kGlassBevel, 0));
+    EXPECT_DOUBLE_EQ(0, M::fittedBevel(7, -20));
+    // Sampling past the lens is what leaves no rim along the screen's own edge.
+    EXPECT_GT(M::glassSampleReach(14), 14);
+    EXPECT_DOUBLE_EQ(2, M::glassSampleReach(0));
+
+    // The band's veil is lighter than the flat fill it replaces, and the unset default
+    // is a bar that shows the band at all: 1.4's menu bar is a strip of glass.
+    EXPECT_LT(M::kGlassVeilAlpha, M::kFillAlpha);
+    EXPECT_TRUE(M::kDefaultBackgroundShown);
+    // The tint is the dock's default material, and a glass tint is premultiplied:
+    // a value over an alpha is the colour itself, which is why the light ground's 0.60
+    // is the dock's 0.150 over its 0.25.
+    EXPECT_DOUBLE_EQ(0.60, M::kLightTintValue);
+    EXPECT_LT(M::kLightTintAlpha, 1);
+    EXPECT_LT(M::kDarkTintAlpha, 1);
+}
+
 TEST_F(MenuBarViewTest, TheMenuBarSettingRoundsTheBarAndWhatHangsFromIt)
 {
     using Component = shell::ShellComponent;
@@ -1001,6 +1074,37 @@ TEST_F(MenuBarViewTest, TheMenuBarSettingRoundsTheBarAndWhatHangsFromIt)
     EXPECT_DOUBLE_EQ(0, bar->cornerRadius());
     bar->menuBar().setCornerRadius(60);
     EXPECT_EQ(int(shell::MenuBarMetrics::kMaxCornerRadius), bar->menuBar().cornerRadius());
+}
+
+// The bar's glass is the look's to change, like every other component's: a pack says
+// `menu_bar` and the strip the desktop is drawn under answers to it, and taking the pack
+// back leaves the material exactly as it was.
+TEST_F(MenuBarViewTest, ALookPackSaysWhatTheBarsGlassIs)
+{
+    compositor::Surface *surface = bar->window()->surface();
+    ASSERT_TRUE(bar->menuBar().isBackgroundShown());
+    const render::GlassParams builtIn = surface->glass();
+    ASSERT_TRUE(builtIn.enabled);
+
+    const auto restyle = [this](const ShellStyle &style) {
+        shell::setShellStyle(style);
+        shell->styleChanged();
+        frame();
+    };
+    ShellStyle style;
+    style.menuBar.material.blur = 3;
+    style.menuBar.material.saturation = 1.6;
+    style.menuBar.material.rimStyle = RimStyle::Reflection;
+    restyle(style);
+    EXPECT_FLOAT_EQ(shell::glassFixed(3), surface->glass().blurSigma);
+    EXPECT_FLOAT_EQ(shell::glassFixed(1.6), surface->glass().saturation);
+    EXPECT_EQ(render::GlassRim::Reflection, surface->glass().rimStyle);
+    // The lens is still fitted to the strip it is drawn on.
+    EXPECT_FLOAT_EQ(shell::glassFixed(14), surface->glass().bevel);
+    EXPECT_GT(surface->glass().sampleReach, 0);
+
+    restyle({});
+    EXPECT_EQ(builtIn, surface->glass());
 }
 
 class FakeLevelPopup final : public shell::MenuBarLevelPopup
@@ -1099,6 +1203,9 @@ TEST_F(MenuBarViewTest, TheBellCountsWhatTheCentreListsAndIsItsDoor)
     bar->setNotificationCount(-1);
     EXPECT_EQ("7", bar->notificationsIcon()->label());
 
+    // A number is wider than no number, so the row has to be laid out again before the
+    // cell's own position means anything.
+    frame();
     const ui::RectF bell = onScreen(bar->notificationsIcon());
     click(bell.x + bell.width / 2, 16);
     ASSERT_EQ(1u, panels.opened.size());

@@ -835,11 +835,13 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
     settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setControlShown",
                   std::string("bluetooth"), true);
     EXPECT_TRUE(menuBar.isControlShown(shell::MenuBar::Control::Bluetooth));
-    EXPECT_FALSE(menuBar.isBackgroundShown());
+    // 1.4's unset default is a bar that shows its band, so the D-Bus call that
+    // matters here is the one that takes it away - and it must say so once.
+    EXPECT_TRUE(menuBar.isBackgroundShown());
     int backgroundChanges = 0;
     auto backgroundChanged = menuBar.backgroundChanged.connect([&] { ++backgroundChanges; });
-    settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setBackgroundShown", true);
-    EXPECT_TRUE(menuBar.isBackgroundShown());
+    settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setBackgroundShown", false);
+    EXPECT_FALSE(menuBar.isBackgroundShown());
     EXPECT_EQ(backgroundChanges, 1);
 
     bool requested = false;
@@ -857,7 +859,7 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
     EXPECT_FALSE(saved.boolValue("MenuBar/ShowBattery", true));
     EXPECT_FALSE(saved.contains("MenuBar/ShowWiFi"));
     EXPECT_TRUE(saved.boolValue("MenuBar/ShowBluetooth", false));
-    EXPECT_TRUE(saved.boolValue("MenuBar/ShowBackground", false));
+    EXPECT_FALSE(saved.boolValue("MenuBar/ShowBackground", true));
 
     const std::string xml = settings.introspect("org.cutefish.MenuBar", "/MenuBar");
     EXPECT_NE(xml.find("name=\"batteryPercentage\""), std::string::npos);
@@ -938,11 +940,35 @@ TEST(MenuBarTest, TheCornerRadiusIsKeptAndClamped)
 
 TEST(MenuBarTest, ReadsTheBackgroundFromItsFile)
 {
+    // A stated choice beats the default in both directions: the file that says off gets
+    // the row of plates 1.2 and 1.3 shipped, and the file that says on gets the band.
     test::TemporaryDirectory directory;
+    directory.write("shell.conf", "[MenuBar]\nShowBackground=false\n");
+    shell::MenuBar off(sessionBus(), dbus::Connection::system(core::mainLoop()), nullptr,
+                       directory.filePath("shell.conf"));
+    EXPECT_FALSE(off.isBackgroundShown());
+    EXPECT_TRUE(test::runUntil([&] { return !off.isBackgroundShown(); }));
+
     directory.write("shell.conf", "[MenuBar]\nShowBackground=true\n");
+    shell::MenuBar on(sessionBus(), dbus::Connection::system(core::mainLoop()), nullptr,
+                      directory.filePath("shell.conf"));
+    EXPECT_TRUE(test::runUntil([&] { return on.isBackgroundShown(); }));
+}
+
+TEST(MenuBarTest, AnUnconfiguredBarShowsItsGlassBand)
+{
+    // 1.2 and 1.3 drew the row of cells straight onto the wallpaper because there was no
+    // bar to draw behind them. 1.4's bar is a strip of glass, and the toggle still says
+    // otherwise for anyone who wrote it - but the release's own look is what a file that
+    // never mentioned it gets.
+    test::TemporaryDirectory directory;
+    directory.write("shell.conf", "");
     shell::MenuBar menuBar(sessionBus(), dbus::Connection::system(core::mainLoop()), nullptr,
                            directory.filePath("shell.conf"));
-    EXPECT_TRUE(test::runUntil([&] { return menuBar.isBackgroundShown(); }));
+    EXPECT_TRUE(menuBar.isBackgroundShown());
+    // No number was chosen, so the model says so rather than claiming a zero: it is the
+    // bar's view that then keeps the theme's 8, and its own test says that.
+    EXPECT_FALSE(menuBar.hasCornerRadius());
 }
 
 TEST(VpnNotifierTest, TellsAFailedVpnAndOpensItsPage)

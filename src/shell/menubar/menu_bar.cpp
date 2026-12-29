@@ -116,7 +116,7 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                 for (int i = 0; i < kControlCount; ++i)
                     loaded.shown[i] = settings.boolValue(controlInfo(Control(i)).key,
                                                           controlInfo(Control(i)).fallback);
-                loaded.background = settings.boolValue(kBackgroundKey, false);
+                loaded.background = settings.boolValue(kBackgroundKey, MenuBarMetrics::kDefaultBackgroundShown);
                 if (settings.contains(kRadiusKey)) {
                     loaded.cornerRadius = MenuBarMetrics::clampCornerRadius(
                             int(settings.intValue(kRadiusKey, MenuBarMetrics::kMinCornerRadius)));

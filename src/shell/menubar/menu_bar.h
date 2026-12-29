@@ -17,6 +17,7 @@
 #include "shell/menubar/battery.h"
 #include "shell/menubar/brightness.h"
 #include "shell/menubar/gtk_settings.h"
+#include "shell/menubar/menubar_metrics.h"
 #include "shell/menubar/mpris.h"
 #include "shell/menubar/power_actions.h"
 #include "shell/menubar/status_notifier_watcher.h"
@@ -158,7 +159,9 @@ private:
     // may still override; no default is written here as well.
     std::array<bool, kControlCount> m_controlShown {};
     std::array<bool, kControlCount> m_controlSet {};
-    bool m_backgroundShown = false;
+    // A bar that was never configured shows its band: 1.4's menu bar is a strip of
+    // glass. See MenuBarMetrics::kDefaultBackgroundShown.
+    bool m_backgroundShown = MenuBarMetrics::kDefaultBackgroundShown;
     bool m_backgroundSet = false;
     int m_cornerRadius = 0;
     bool m_cornerRadiusSet = false;

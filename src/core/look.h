@@ -266,6 +266,7 @@ struct ShellStyle
 {
     DockStyle dock;
     ComponentStyle dockTooltip;
+    ComponentStyle menuBar;
     ComponentStyle menubarPanel;
     ControlCenterStyle controlCenter;
     OsdStyle osd;

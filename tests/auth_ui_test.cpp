@@ -962,12 +962,14 @@ TEST(AuthUiTest, TheScreenCarriesTheMoriBloomInTheRoomItLeaves)
     ui.window()->updateLayout();
 
     // The size and the centring the identity sheet gives this surface, in the band
-    // between the clock and the pod rather than over either of them.
+    // between the clock and the pod rather than over either of them. The screen is the
+    // lock panel's own window, so centring is within it - the same width the pod, the
+    // date and the time are centred on, which is why one number serves the column.
     EXPECT_TRUE(mark->isVisible());
     const base::RectF rect = panelRect(mark);
     EXPECT_DOUBLE_EQ(128, rect.width());
     EXPECT_DOUBLE_EQ(128, rect.height());
-    EXPECT_NEAR((900 - 128) / 2.0, rect.x(), 0.5);
+    EXPECT_NEAR((screen->geometry().width - 128) / 2.0, rect.x(), 0.5);
     const base::RectF time = panelRect(findView(screen, "time"));
     EXPECT_GE(rect.y(), time.bottom());
     EXPECT_LE(rect.bottom(), panelRect(findView(screen, "user")).y());

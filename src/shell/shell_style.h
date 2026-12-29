@@ -15,6 +15,10 @@ namespace cutefish::shell {
 
 enum class ShellComponent {
     DockTooltip,
+    // The bar's own band and the plates inside it. A look pack that says nothing
+    // about it gets the material in MenuBarMetrics, which is the dock's default
+    // glass at the frost the bar's own menus use.
+    MenuBar,
     MenubarPanel,
     ControlCenter,
     Osd,

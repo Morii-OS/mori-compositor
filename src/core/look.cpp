@@ -290,6 +290,7 @@ ShellStyle shellStyle(const Value &root, const std::string &directory)
     style.dock.radius = number(dock["radius"], kDockRadius);
     style.dock.shadow = number(dock["shadow"], kShadow);
     style.dockTooltip = component(root["dock_tooltip"], false);
+    style.menuBar = component(root["menu_bar"], false);
     style.menubarPanel = component(root["menubar_panel"], false);
     const Value &controlCenter = root["controlcenter"];
     static_cast<ComponentStyle &>(style.controlCenter) = component(controlCenter, false);

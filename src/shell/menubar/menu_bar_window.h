@@ -12,6 +12,7 @@
 
 #include "base/geometry.h"
 #include "base/signal.h"
+#include "render/glass.h"
 #include "shell/shell.h"
 #include "shell/menubar/bar_item.h"
 #include "shell/menubar/menu_bar.h"
@@ -135,7 +136,10 @@ private:
     MenuBarPanels *panelsFor(MenuBarPanels::Panel panel) const;
     BarItem *itemFor(MenuBarPanels::Panel panel) const;
     void updateChecked();
-    void updatePlateBlur();
+    // The bar's glass, restated whenever the bar's own look changes.
+    void applyGlass();
+    // The material for a surface `shorterSide` wide: see MenuBarMetrics' glass section.
+    render::GlassParams glassFor(double shorterSide) const;
     void updateStatusItemLimits();
     ui::RectF availableGeometry() const;
 
@@ -183,6 +187,11 @@ private:
     ui::Color m_fill {0, 0, 0, 0};
     // In window coordinates; empty for none.
     ui::RectF m_blurPlate;
+    // What the surface was last asked for, so a layout that changed nothing does not
+    // restate the glass. The rect is not enough on its own: the same band under a new
+    // look pack, radius or appearance is a different piece of glass.
+    render::GlassParams m_glassAsked;
+    int m_glassRadius = 0;
     std::vector<base::Subscription> m_subscriptions;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

@@ -204,8 +204,79 @@ struct MenuBarMetrics {
     // --- The ground ---
 
     // How much of the wallpaper's mean colour the bar keeps when its background
-    // is shown. 0.6 as shipped.
+    // is shown. 0.6 as shipped, when the band was a flat veil and nothing else
+    // stood between the ink and the wallpaper; see kGlassVeilAlpha.
     static constexpr double kFillAlpha = 0.6;
+    // Whether a bar that was never configured shows its band at all. 1.2 and 1.3
+    // left this off by default and drew only the plates over the bare wallpaper.
+    // 1.4's bar is a strip of glass, so an unset value now says on: the toggle is
+    // still honoured when someone wrote it, and a shell.conf that says off keeps
+    // the row of plates it always had - a lens per lit plate instead of a band,
+    // which is the same material at a different size.
+    static constexpr bool kDefaultBackgroundShown = true;
+    // What the band's own veil is when the band is glass. The shipped 0.6 was the
+    // band's only opacifier; a lens already darkens what it bends and the tint
+    // below is the band's colour, so a veil at 0.6 over both would leave the
+    // wallpaper nothing to show through. The number is the difference between the
+    // two alphas the shipped bar itself used for its translucent ink - the plate at
+    // 51/255 over a dark ground and the text shadow at 36/255 - kept as a share of
+    // the veil it replaces: 0.6 * (36 / 51) rounds here. It is still enough for
+    // BarBackdrop::prefersWhite() to judge the ink against a colour the band owns
+    // rather than against raw wallpaper, which is what that veil was for.
+    static constexpr double kGlassVeilAlpha = 0.42;
+
+    // --- The liquid glass ---
+
+    // The band and the plates are one material at two sizes. There is no design
+    // sheet for Mori, so every number below is taken from a material the shell
+    // already ships rather than invented, and named here so the bar's two surfaces
+    // and anything reading them agree:
+    //
+    //   the frost   - popupGlass(), what every menu and panel hanging off this bar
+    //                 is already drawn with (shell_data.cpp). A bar frosted
+    //                 differently from its own menus reads as two objects.
+    //   the lens    - fishuiGlass(), the shell's built-in surface profile.
+    //   the tint    - the dock's own default material (dock_window.cpp), because
+    //                 the bar and the dock are the two strips of glass over the
+    //                 same wallpaper and must read as one system.
+    //
+    // The frost.
+    static constexpr double kGlassBlurSigma = 6;
+    static constexpr double kGlassDisplacement = 20;
+    static constexpr double kGlassChroma = 0.03;
+    static constexpr double kGlassSaturation = 1.2;
+    // The lens, as the shell builds it: an ellipse of superellipse exponent 2.5,
+    // 14 wide and 16 deep, bending with index 1.7. A bevel past half the shorter
+    // side of the surface stops meaning anything, so a 32 px band keeps 14 and the
+    // 24 px plate is cut to 12; both stay under the renderer's own limit of four
+    // times local compression, past which the lip smears into a second outline.
+    static constexpr double kGlassBevel = 14;
+    static constexpr double kGlassDepth = 16;
+    // A hairline along the glass's edge - half the strength the dock asks for,
+    // because the band is 32 px tall and a full rim on a strip that short reads as
+    // an outline rather than as an edge that catches light.
+    static constexpr double kGlassRim = 0.5;
+    // The tint, premultiplied, as the dock's material lands at its default glass
+    // tint: dark ground 0.110 grey at 0.29, light ground the dock's 0.150 over
+    // 0.25 = 0.60 grey at 0.25.
+    static constexpr double kDarkTintValue = 0.110;
+    static constexpr double kDarkTintAlpha = 0.29;
+    static constexpr double kLightTintValue = 0.60;
+    static constexpr double kLightTintAlpha = 0.25;
+    // How far past its lens the glass samples, so a band whose top edge is the
+    // screen's own edge bends what lies beside it rather than what lies above it -
+    // there is nothing above it. The dock extends its blur by the same reasoning.
+    static double glassSampleReach(double bevel)
+    {
+        return std::max(0.0, bevel) + 2.0;
+    }
+    // A surface cannot bend past half of itself; both the fill and the lens are
+    // asked for this so a band and the plate inside it agree with each other.
+    static double fittedBevel(double bevel, double shorterSide)
+    {
+        return std::min(bevel, std::max(0.0, shorterSide) / 2.0);
+    }
+
     // The grounds the bar falls back on, named rather than repeated: the two
     // opaque ones for when the compositor cannot blur what is behind the bar,
     // and the two theme ones for when there is nothing behind it at all. The

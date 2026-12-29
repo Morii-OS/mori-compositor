@@ -21,6 +21,8 @@ static const ComponentStyle &componentStyle(ShellComponent component)
     switch (component) {
     case ShellComponent::DockTooltip:
         return s_style.dockTooltip;
+    case ShellComponent::MenuBar:
+        return s_style.menuBar;
     case ShellComponent::MenubarPanel:
         return s_style.menubarPanel;
     case ShellComponent::ControlCenter:

@@ -20,6 +20,7 @@
 #include "base/locale.h"
 #include "core/main_loop.h"
 #include "cutefish/powerprofiles/power_profiles.h"
+#include "shell/shell_data.h"
 #include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "shell/menubar/clock_format.h"
@@ -78,7 +79,7 @@ protected:
     {
         if (m_bar->m_statusItems)
             m_bar->m_statusItems->placeItems();
-        m_bar->updatePlateBlur();
+        m_bar->applyGlass();
     }
 
 private:
@@ -262,7 +263,6 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
 
     m_subscriptions.push_back(m_menuBar->backgroundChanged.connect([this] {
         updateLook();
-        updatePlateBlur();
     }));
     // Every plate, the bar's background and the lens under a lit item take the same
     // radius, so the whole bar is asked to draw again - which is what a change of
@@ -270,7 +270,6 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
     m_subscriptions.push_back(m_menuBar->radiusChanged.connect([this] {
         applyMenuCornerRadius();
         updateLook();
-        updatePlateBlur();
     }));
     m_subscriptions.push_back(m_menuBar->darkModeChanged.connect([this] {
         // The item's label is the answer, so it moves with the appearance and not with
@@ -279,6 +278,9 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
         updateLook();
     }));
     m_subscriptions.push_back(m_backdrop->changed.connect([this] { updateLook(); }));
+    // A look pack's `menu_bar` material is part of what the bar is drawn with, and the
+    // shell says when the active style moved - the same way the panels restyle theirs.
+    m_subscriptions.push_back(m_shell->styleChanged.connect([this] { updateLook(); }));
     if (bus)
         setDeviceUsage(DeviceUsage::create(&m_shell->tasks()));
     m_subscriptions.push_back(m_shell->outputsChanged.connect([this] { updateGeometry(); }));
@@ -337,7 +339,7 @@ void MenuBarWindow::updateGeometry()
                                      MenuBarMetrics::kHeight));
     m_window->setExclusiveZone(wm::ScreenEdge::Top, MenuBarMetrics::kHeight);
     updateStatusItemLimits();
-    updatePlateBlur();
+    applyGlass();
 }
 
 void MenuBarWindow::updateStatusItemLimits()
@@ -408,7 +410,13 @@ void MenuBarWindow::updateLook()
         const ui::Color mean = m_backdrop->isValid() ? m_backdrop->meanColor()
                 : dark                                ? ui::Color::rgb(MenuBarMetrics::kThemeDarkGround)
                                                       : ui::Color::rgb(MenuBarMetrics::kThemeLightGround);
-        m_fill = mean.withAlpha(MenuBarMetrics::kFillAlpha);
+        // What the band keeps of the wallpaper depends on whether it is a piece of
+        // glass: with a lens under it the veil is the lighter kGlassVeilAlpha, because
+        // the refraction and the tint are doing the opacifying the fill used to do
+        // alone. Ask for the same parameters applyGlass is about to use, so the two
+        // cannot disagree about whether this bar is glass.
+        m_fill = mean.withAlpha(glassFor(double(m_window->geometry().size().height())).enabled ? MenuBarMetrics::kGlassVeilAlpha
+                                                                  : MenuBarMetrics::kFillAlpha);
         light = BarBackdrop::prefersWhite(BarBackdrop::relativeLuminance(mean.r, mean.g, mean.b));
     }
     if (m_wallpaper)
@@ -429,11 +437,12 @@ void MenuBarWindow::updateLook()
     m_clock->updateLook();
     m_recording->updateLook();
     m_agentControl->updateLook();
+    applyGlass();
 }
 
 void MenuBarWindow::platePainted()
 {
-    updatePlateBlur();
+    applyGlass();
 }
 
 static const BarItem *findPlate(const ui::View *view)
@@ -449,17 +458,81 @@ static const BarItem *findPlate(const ui::View *view)
     return nullptr;
 }
 
-void MenuBarWindow::updatePlateBlur()
+namespace {
+
+// Rounded to 16 bits a component, then wl_fixed, as the dock's and the panels' glass is.
+float glassComponent(double value)
+{
+    return glassFixed(std::round(std::clamp(value, 0.0, 1.0) * 65535.0) / 65535.0);
+}
+
+} // namespace
+
+// The bar's material, for a surface `shorterSide` logical pixels across its narrow
+// dimension: the band's height, or a plate's.
+//
+// The numbers are MenuBarMetrics', which says where each came from - the frost the
+// bar's own menus already use, the shell's built-in lens, the dock's default tint - and
+// a look pack's `menu_bar` material is asked over them through componentGlass(), like
+// every other component's. The lens is fitted to what carries it, because a bevel past
+// half a surface stops meaning anything.
+//
+// Under Reduce Transparency there is no glass to ask for and the function says so by
+// returning the disabled parameters: the bar then draws the solid grounds it always
+// drew, which is the whole point of that setting.
+render::GlassParams MenuBarWindow::glassFor(double shorterSide) const
+{
+    if (render::opaqueBackdrop())
+        return {};
+    const bool dark = ui::Theme::current().darkMode;
+    const double bevel = MenuBarMetrics::fittedBevel(MenuBarMetrics::kGlassBevel, shorterSide);
+    render::GlassParams glass = fishuiGlass();
+    // Lengths and angles go to the wire through glassFixed(); only the 0..1 tint
+    // components are rounded to 16 bits first, as the dock's and the panels' are.
+    glass.blurSigma = glassFixed(MenuBarMetrics::kGlassBlurSigma);
+    glass.displacement = glassFixed(MenuBarMetrics::kGlassDisplacement);
+    glass.chroma = glassFixed(MenuBarMetrics::kGlassChroma);
+    glass.saturation = glassFixed(MenuBarMetrics::kGlassSaturation);
+    glass.bevel = glassFixed(bevel);
+    glass.depth = glassFixed(std::min(MenuBarMetrics::kGlassDepth, bevel * MenuBarMetrics::kGlassDepth
+                                                                    / MenuBarMetrics::kGlassBevel));
+    glass.rim = glassFixed(MenuBarMetrics::kGlassRim);
+    glass.sampleReach = glassFixed(MenuBarMetrics::glassSampleReach(bevel));
+    const double value = dark ? MenuBarMetrics::kDarkTintValue : MenuBarMetrics::kLightTintValue;
+    const double alpha = dark ? MenuBarMetrics::kDarkTintAlpha : MenuBarMetrics::kLightTintAlpha;
+    glass.tintRed = glassComponent(value);
+    glass.tintGreen = glassComponent(value);
+    glass.tintBlue = glassComponent(value);
+    glass.tintAlpha = glassComponent(alpha);
+    return componentGlass(ShellComponent::MenuBar, glass, dark);
+}
+
+// One blur per bar surface, which decides which of the two glasses the bar has: the
+// band's, over the whole strip, or - with no band - a lens of its own under whichever
+// single plate is lit. Both are the same material at different sizes, so a user who
+// turns the band off does not get a differently made bar, only a narrower piece of it.
+void MenuBarWindow::applyGlass()
 {
     if (!m_window || !m_root)
         return;
+    const base::Size size = m_window->geometry().size();
+    const ui::RectF band {0, 0, double(size.width()), double(size.height())};
     if (m_menuBar->isBackgroundShown()) {
-        const base::Size size = m_window->geometry().size();
-        const ui::RectF bar {0, 0, double(size.width()), double(size.height())};
-        if (bar == m_blurPlate)
+        const render::GlassParams glass = glassFor(size.height());
+        if (band == m_blurPlate && glass == m_glassAsked && 0 == m_glassRadius)
             return;
-        m_blurPlate = bar;
-        m_window->setBackgroundBlur(base::Rect(0, 0, size.width(), size.height()), 0);
+        m_blurPlate = band;
+        m_glassAsked = glass;
+        m_glassRadius = 0;
+        base::Rect rect(0, 0, size.width(), size.height());
+        if (glass.enabled) {
+            // The band's top edge is the screen's own: sampling past it lets the lens
+            // bend what lies beside the bar instead of nothing at all, and leaves no
+            // rim or bevel along an edge no one can see. The surface clips the excess.
+            const int extend = int(std::ceil(std::max(double(m_glassRadius), double(glass.bevel))));
+            rect.setTop(rect.top() - extend);
+        }
+        m_window->setBackgroundBlur(rect, m_glassRadius, glass);
         return;
     }
     // A surface has one blur, so one plate shows at a time.
@@ -471,21 +544,25 @@ void MenuBarWindow::updatePlateBlur()
     } else {
         plate = {};
     }
-    if (plate == m_blurPlate)
+    const render::GlassParams glass = glassFor(plate.height > 0 ? plate.height : MenuBarMetrics::plateHeight());
+    if (plate == m_blurPlate && glass == m_glassAsked)
         return;
     m_blurPlate = plate;
+    m_glassAsked = glass;
     if (plate.width <= 0) {
+        m_glassRadius = 0;
         m_window->setBackgroundBlur(base::Rect(), 0);
         return;
     }
     const double radius = MenuBarMetrics::fittedRadius(cornerRadius(), plate.height);
+    m_glassRadius = int(std::lround(radius));
     const int left = int(std::floor(plate.x));
     const int top = int(std::floor(plate.y));
     const base::Rect rect(left, top, int(std::ceil(plate.x + plate.width)) - left,
                           int(std::ceil(plate.y + plate.height)) - top);
     ui::Path shape;
     shape.addRoundedRect(plate, radius, radius);
-    m_window->setBackgroundBlur(rect, int(std::lround(radius)), {}, shape);
+    m_window->setBackgroundBlur(rect, m_glassRadius, glass, shape);
 }
 
 void MenuBarWindow::updateBattery()

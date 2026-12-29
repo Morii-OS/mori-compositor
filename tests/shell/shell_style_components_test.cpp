@@ -115,6 +115,11 @@ public:
     {
         if (item == Item::Sound)
             return soundShown ? std::optional<base::Rect>(base::Rect(1100, 0, 36, 32)) : std::nullopt;
+        // The bar's own display cell, which 1.4 adds. The fake bar has one only when a
+        // test says so, because that is what the real one means: no backlight or a
+        // switched-off control, and there is no cell to hang a level from.
+        if (item == Item::Brightness)
+            return brightnessShown ? std::optional<base::Rect>(base::Rect(1140, 0, 36, 32)) : std::nullopt;
         return base::Rect(1180, 0, 36, 32);
     }
     void showLevel(std::optional<Item> item) override
@@ -130,6 +135,7 @@ public:
     bool controlCenterOpen = false;
     bool soundOpen = false;
     bool soundShown = true;
+    bool brightnessShown = false;
     std::optional<Item> lit;
     int shown = 0;
 };
@@ -716,13 +722,21 @@ TEST_F(ShellStyleComponentsTest, ALookHangsTheOsdUnderItsBarItemAsAModule)
     EXPECT_EQ(22, surface->backgroundBlurRadius());
     EXPECT_FALSE(surface->castsShadow());
 
-    // Brightness from the Control Center's item.
+    // Brightness from the Control Center's item, because this bar shows no display cell
+    // of its own. With one - the control 1.4 adds - the level hangs from that instead.
     osd->brightnessUp();
     EXPECT_EQ(base::Rect(1180 + 18 - width / 2, 32 + 6, width, bounds.height()), osd->window()->wmWindow()->bounds());
     EXPECT_EQ(Item::ControlCenter, items.lit);
     EXPECT_EQ("Display", osd->title()->text());
     EXPECT_EQ(69, values->m_brightness);
     EXPECT_EQ(16, osd->steps());
+    osd->dismiss();
+    items.brightnessShown = true;
+    osd->brightnessUp();
+    EXPECT_EQ(Item::Brightness, items.lit);
+    EXPECT_EQ(base::Rect(1140 + 18 - width / 2, 32 + 6, width, bounds.height()), osd->window()->wmWindow()->bounds());
+    osd->dismiss();
+    items.brightnessShown = false;
 
     // Without a Sound item, the volume goes there too.
     items.soundShown = false;
