@@ -946,7 +946,10 @@ TEST(MenuBarTest, ReadsTheBackgroundFromItsFile)
     directory.write("shell.conf", "[MenuBar]\nShowBackground=false\n");
     shell::MenuBar off(sessionBus(), dbus::Connection::system(core::mainLoop()), nullptr,
                        directory.filePath("shell.conf"));
-    EXPECT_FALSE(off.isBackgroundShown());
+    // The file is read on the file thread, so the bar's own first answer is still the
+    // release's default - the band. What the test is about is that the stated choice beats
+    // it as soon as it is read, and that it beats it in both directions.
+    EXPECT_TRUE(off.isBackgroundShown());
     EXPECT_TRUE(test::runUntil([&] { return !off.isBackgroundShown(); }));
 
     directory.write("shell.conf", "[MenuBar]\nShowBackground=true\n");
