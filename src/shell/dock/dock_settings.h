@@ -11,6 +11,7 @@
 #include "base/thread_pool.h"
 #include "base/timer.h"
 #include "scene/animation_types.h"
+#include "shell/dock/dock_metrics.h"
 
 namespace cutefish::shell {
 
@@ -40,6 +41,9 @@ public:
     using enum scene::MinimizeEffect;
 
     static constexpr int kBaseIconSize = 54;
+    static constexpr int kBaseBackgroundSize = DockMetrics::kBaseBackgroundSize;
+    static constexpr int kSmallestBackgroundSize = DockMetrics::kSmallestBackgroundSize;
+    static constexpr int kLargestBackgroundSize = DockMetrics::kLargestBackgroundSize;
     static constexpr int kLargestMagnifiedIconSize = 128;
 
     explicit DockSettings(std::string path);
@@ -48,6 +52,12 @@ public:
 
     int iconSize() const { return m_iconSize; }
     void setIconSize(int iconSize);
+    // The dock's rounded container, across the row of icons. Its own setting: what the
+    // icons measure never moves it, and what it measures never rescales an icon. A
+    // container thinner than the icons and their dots need is drawn at that floor
+    // (DockMetrics::minimumBackgroundSize) while this stays what was set.
+    int backgroundSize() const { return m_backgroundSize; }
+    void setBackgroundSize(int backgroundSize);
     Direction direction() const { return m_direction; }
     void setDirection(Direction direction);
     Visibility visibility() const { return m_visibility; }
@@ -69,6 +79,7 @@ public:
 
     base::Signal<> ready;
     base::Signal<> iconSizeChanged;
+    base::Signal<> backgroundSizeChanged;
     base::Signal<> directionChanged;
     base::Signal<> visibilityChanged;
     base::Signal<> styleChanged;
@@ -80,6 +91,9 @@ public:
 private:
     struct Values {
         int iconSize = kBaseIconSize;
+        // Not a size: filled in by load(), which reads the key or derives it from the
+        // icon size already stored, so an existing config keeps drawing what it drew.
+        int backgroundSize = kBaseBackgroundSize;
         Direction direction = Bottom;
         Visibility visibility = AlwaysShow;
         Style style = Floating;
@@ -96,6 +110,7 @@ private:
     std::string m_path;
     bool m_ready = false;
     int m_iconSize = kBaseIconSize;
+    int m_backgroundSize = kBaseBackgroundSize;
     Direction m_direction = Bottom;
     Visibility m_visibility = AlwaysShow;
     Style m_style = Floating;
@@ -105,6 +120,7 @@ private:
     MinimizeEffect m_minimizeEffect = Scale;
     int m_magnifiedIconSize = 0;
     base::Timer m_iconSizeSave;
+    base::Timer m_backgroundSizeSave;
     base::Timer m_magnifiedIconSizeSave;
     base::Job m_load;
 };

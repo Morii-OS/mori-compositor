@@ -21,12 +21,15 @@ DockSettings::DockSettings(std::string path)
 {
     m_iconSizeSave.setSingleShot(true);
     m_iconSizeSave.onTimeout = [this] { write("Dock/IconSize", m_iconSize); };
+    m_backgroundSizeSave.setSingleShot(true);
+    m_backgroundSizeSave.onTimeout = [this] { write("Dock/BackgroundSize", m_backgroundSize); };
     m_magnifiedIconSizeSave.setSingleShot(true);
     m_magnifiedIconSizeSave.onTimeout = [this] { write("Dock/MagnifiedIconSize", m_magnifiedIconSize); };
 
     m_load = runOnFileThread([path = m_path] { return load(path); },
                              [this](Values values) {
                                  const bool iconSize = values.iconSize != m_iconSize;
+                                 const bool backgroundSize = values.backgroundSize != m_backgroundSize;
                                  const bool direction = values.direction != m_direction;
                                  const bool visibility = values.visibility != m_visibility;
                                  const bool style = values.style != m_style;
@@ -35,6 +38,7 @@ DockSettings::DockSettings(std::string path)
                                  const bool effect = values.minimizeEffect != m_minimizeEffect;
                                  const bool magnifiedSize = values.magnifiedIconSize != m_magnifiedIconSize;
                                  m_iconSize = values.iconSize;
+                                 m_backgroundSize = values.backgroundSize;
                                  m_direction = values.direction;
                                  m_visibility = values.visibility;
                                  m_style = values.style;
@@ -47,6 +51,8 @@ DockSettings::DockSettings(std::string path)
                                  ready();
                                  if (iconSize)
                                      iconSizeChanged();
+                                 if (backgroundSize)
+                                     backgroundSizeChanged();
                                  if (direction)
                                      directionChanged();
                                  if (visibility)
@@ -69,6 +75,14 @@ DockSettings::Values DockSettings::load(const std::string &path)
     base::Settings settings(path);
     if (!settings.contains("Dock/IconSize"))
         settings.setValue("Dock/IconSize", kBaseIconSize);
+    // The container has its own key and its own life. A file written before it existed
+    // is given the size the icons it holds drew - exactly the dock that system was
+    // showing, so the upgrade moves no pixel - and from then on the two numbers are
+    // stored, read and written apart from one another.
+    if (!settings.contains("Dock/BackgroundSize"))
+        settings.setValue("Dock/BackgroundSize",
+                          int(DockMetrics::defaultBackgroundSize(
+                                  int(settings.intValue("Dock/IconSize", kBaseIconSize)))));
     if (!settings.contains("Dock/Direction"))
         settings.setValue("Dock/Direction", int(Bottom));
     if (!settings.contains("Dock/Visibility"))
@@ -89,6 +103,8 @@ DockSettings::Values DockSettings::load(const std::string &path)
 
     Values values;
     values.iconSize = int(settings.intValue("Dock/IconSize", kBaseIconSize));
+    values.backgroundSize = int(std::clamp<int64_t>(settings.intValue("Dock/BackgroundSize", kBaseBackgroundSize),
+                                                   kSmallestBackgroundSize, kLargestBackgroundSize));
     values.direction = Direction(settings.intValue("Dock/Direction", Bottom));
     values.visibility = Visibility(settings.intValue("Dock/Visibility", AlwaysShow));
     values.style = settings.intValue("Dock/Style", Floating) == int(Docked) ? Docked : Floating;
@@ -120,6 +136,20 @@ void DockSettings::setIconSize(int iconSize)
     m_iconSize = iconSize;
     m_iconSizeSave.start(kIconSizeSaveDelay);
     iconSizeChanged();
+}
+
+// Writes Dock/BackgroundSize and nothing else: the icon size keeps its own key, is not
+// read here, and is left exactly as the file holds it. Clamped to the setting's range so
+// a hand-edited file cannot ask for a dock a screen cannot hold; the further floor that
+// keeps the icons from being clipped belongs to the metrics, not to this value.
+void DockSettings::setBackgroundSize(int backgroundSize)
+{
+    backgroundSize = int(std::clamp<int64_t>(backgroundSize, kSmallestBackgroundSize, kLargestBackgroundSize));
+    if (m_backgroundSize == backgroundSize)
+        return;
+    m_backgroundSize = backgroundSize;
+    m_backgroundSizeSave.start(kIconSizeSaveDelay);
+    backgroundSizeChanged();
 }
 
 void DockSettings::setDirection(Direction direction)

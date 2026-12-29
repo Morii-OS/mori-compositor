@@ -50,6 +50,9 @@ bool Dock::registerService()
                       dbus::ArgumentNames{{"direction"}, {}});
     object->addMethod("setIconSize", [this](int32_t iconSize) { m_settings.setIconSize(iconSize); },
                       dbus::ArgumentNames{{"iconSize"}, {}});
+    object->addMethod("setBackgroundSize",
+                      [this](int32_t backgroundSize) { m_settings.setBackgroundSize(backgroundSize); },
+                      dbus::ArgumentNames{{"backgroundSize"}, {}});
     object->addMethod("setVisibility",
                       [this](int32_t visibility) { m_settings.setVisibility(DockSettings::Visibility(visibility)); },
                       dbus::ArgumentNames{{"visibility"}, {}});
