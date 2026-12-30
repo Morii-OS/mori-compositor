@@ -29,6 +29,21 @@ public:
         std::string value;
     };
 
+    // Whether anything at all answers org.freedesktop.secrets. A desktop with no secret
+    // service has nowhere to keep a password: every read comes back empty and every write
+    // goes nowhere, which looks like a keyring the user chose to leave blank. The shell says
+    // the difference instead of keeping it to itself.
+    enum class Availability {
+        Unknown,
+        // A service answered, whatever it answered.
+        Answered,
+        // No name on the bus, or no bus to look on.
+        Missing,
+    };
+
+    // What the last session-opening call found. Unknown until the first call has replied.
+    Availability availability() const { return m_availability; }
+
     // `bus` is the session bus; null answers every call as an empty keyring.
     explicit SecretStore(base::dbus::Connection *bus);
     ~SecretStore();
@@ -58,6 +73,8 @@ private:
     void prompt(const std::string &prompt, std::function<void(bool dismissed, const Paths &result)> done);
 
     base::dbus::Connection *m_bus;
+    Availability m_availability = Availability::Unknown;
+    bool m_warned = false;
     std::shared_ptr<char> m_alive = std::make_shared<char>();
     std::map<uint64_t, base::dbus::PendingCall> m_pending;
     std::map<uint64_t, base::dbus::Match> m_prompts;

@@ -83,7 +83,22 @@ void SecretStore::openSession(std::function<void(const std::string &)> done)
     // back to as well; the session bus never leaves the machine.
     call(kServicePath, kServiceInterface, "OpenSession",
          {Variant(std::string("plain")), base::dbus::Type<Variant>::toVariant(Variant(std::string()))},
-         [done](const base::dbus::Reply &reply) {
+         [this, done](const base::dbus::Reply &reply) {
+             // Only a bus that has no such name, or no bus at all, means there is nowhere to
+             // keep anything. A service that answers with an error of its own - a locked
+             // collection, a refused session - is still a secret service, and saying otherwise
+             // would send the user off to install one they have.
+             const std::string refused {"org.freedesktop.DBus.Error.ServiceUnknown"};
+             const std::string unowned {"org.freedesktop.DBus.Error.NameHasNoOwner"};
+             const std::string noBus {"org.freedesktop.DBus.Error.Disconnected"};
+             const std::string name = reply.isError() ? reply.error().name : std::string();
+             m_availability = name == refused || name == unowned || name == noBus ? Availability::Missing
+                                                                                  : Availability::Answered;
+             if (m_availability == Availability::Missing && !m_warned) {
+                 m_warned = true;
+                 CF_WARNING(cfSecrets) << "Nothing answers org.freedesktop.secrets, so a password an"
+                                          " application saves is not kept between sessions.";
+             }
              const auto session = reply.value<ObjectPath>(1);
              done(session ? session->path : std::string());
          });

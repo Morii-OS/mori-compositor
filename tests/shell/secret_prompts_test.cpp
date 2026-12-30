@@ -522,6 +522,37 @@ TEST(WirelessPasswordTest, ValidKeysAndWhatCanBeTyped)
     EXPECT_FALSE(shell::WirelessPasswordDialog::acceptable(Kind::EapPassword, ""));
 }
 
+// An empty answer and an empty keyring are not the same fact. Where nothing answers
+// org.freedesktop.secrets at all, every password typed is thrown away when the window
+// closes and the user is asked again at the next connection, with nothing said about why.
+TEST_F(SecretPromptsTest, SaysWhenThereIsNowhereToKeepASecret)
+{
+    shell::SecretStore missing(nullptr);
+    EXPECT_EQ(shell::SecretStore::Availability::Unknown, missing.availability());
+    bool loaded = false;
+    missing.load("uuid", "802-11-wireless-security", [&](const shell::SecretStore::Secrets &secrets) {
+        EXPECT_TRUE(secrets.empty());
+        loaded = true;
+    });
+    ASSERT_TRUE(test::runUntil([&] { return loaded; }));
+    EXPECT_EQ(shell::SecretStore::Availability::Missing, missing.availability());
+}
+
+// A service that is there has to be treated as there even when it refuses this secret: the
+// desktop must not tell the user to install a keyring they already have.
+TEST_F(SecretPromptsTest, KnowsAProviderThatRefusesIsStillAProvider)
+{
+    shell::SecretStore store(base::dbus::Connection::session(core::mainLoop()));
+    bool loaded = false;
+    store.load("9e1f6a2c-0000-0000-0000-000000000000", "802-11-wireless-security",
+               [&](const shell::SecretStore::Secrets &secrets) {
+                   EXPECT_TRUE(secrets.empty());
+                   loaded = true;
+               });
+    ASSERT_TRUE(test::runUntil([&] { return loaded; }));
+    EXPECT_EQ(shell::SecretStore::Availability::Answered, store.availability());
+}
+
 TEST_F(SecretPromptsTest, RegistersAsTheSessionsAgent)
 {
     start();
