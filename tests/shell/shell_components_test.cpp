@@ -289,7 +289,7 @@ TEST_F(ShellComponentsTest, TheOsdShowsTopCentreBelowTheBarAndGoes)
     EXPECT_EQ(shell::shellDataFile("audio-volume-medium-symbolic.svg"), osd->track()->icon());
     EXPECT_TRUE(osd->window()->surface()->glass().enabled);
     EXPECT_EQ(base::Rect(0, 0, 280, 54), osd->window()->surface()->backgroundBlurRect());
-    EXPECT_EQ(18, osd->window()->surface()->backgroundBlurRadius());
+    EXPECT_EQ(ui::Theme::current().panelRadius, osd->window()->surface()->backgroundBlurRadius());
     frame();
 
     osd->toggleMute();

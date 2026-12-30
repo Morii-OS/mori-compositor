@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -34,6 +35,7 @@
 #include "shell_test_util.h"
 #include "temporary_directory.h"
 #include "ui/scroll_view.h"
+#include "ui/theme.h"
 #include "ui/view.h"
 #include "wm/window.h"
 #include "wm/window_manager.h"
@@ -274,6 +276,44 @@ TEST_F(NotificationViewTest, ABannerShowsTopRightOnGlassAndTimesOut)
     frames();
     EXPECT_TRUE(popups().banners().empty());
     EXPECT_EQ(1, notifications->history().count());
+}
+
+TEST_F(NotificationViewTest, TheCardsTakeTheScalesCardStep)
+{
+    // 1.3 gave a notification a corner of its own. The banner, the card it becomes and the
+    // empty-state plate all rounded themselves with 20, while a Control Center tile and a
+    // Settings card were 12 - so a notification was the one card on the desktop that did not
+    // match the others, and a banner that slid into the list changed shape on the way.
+    EXPECT_EQ(ui::Theme::current().bigRadius, shell::NotificationPopups::cardRadius());
+    EXPECT_EQ(ui::Theme::current().bigRadius, shell::NotificationCentre::cardRadius());
+
+    const render::BackdropItem *bannerCard = nullptr;
+    {
+        notify("Hello", "Rounded like every other card");
+        ASSERT_EQ(1u, popups().banners().size());
+        const compositor::Surface *banner = popups().banners().front()->window()->surface();
+        for (const render::BackdropItem &item : banner->backgroundBlurItems()) {
+            if (!item.circular) {
+                bannerCard = &item;
+                break;
+            }
+        }
+        ASSERT_NE(nullptr, bannerCard) << "the banner puts no card of its own on the backdrop";
+        EXPECT_EQ(shell::NotificationPopups::cardRadius(), bannerCard->radius);
+    }
+
+    centre().open(menuBar.get(), base::Point(1440 - 120, kMenuBar));
+    frames(100);
+    ASSERT_TRUE(centre().isOpen());
+    const render::BackdropItem *listCard = nullptr;
+    for (const render::BackdropItem &item : centre().shellWindow()->surface()->backgroundBlurItems()) {
+        if (!item.circular && item.rect.width > 100) {
+            listCard = &item;
+            break;
+        }
+    }
+    ASSERT_NE(nullptr, listCard) << "the centre puts no card of its own on the backdrop";
+    EXPECT_EQ(shell::NotificationCentre::cardRadius(), listCard->radius);
 }
 
 TEST_F(NotificationViewTest, TimeoutsFollowTheRequestAndTheUrgency)

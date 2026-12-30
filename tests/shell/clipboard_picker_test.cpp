@@ -23,6 +23,7 @@
 #include "shell/clipboard/clipboard_picker.h"
 #include "shell/clipboard/clipboard_picker_view.h"
 #include "shell/shell.h"
+#include "ui/theme.h"
 #include "shell/shell_input.h"
 #include "shell/shell_window.h"
 #include "shm_test_util.h"
@@ -193,7 +194,7 @@ TEST_F(ClipboardPickerTest, OpensCentredInTheWorkAreaBorrowingTheKeyboard)
 
     EXPECT_TRUE(picker->window()->surface()->glass().enabled);
     EXPECT_EQ(base::Rect(0, 0, 720, 440), picker->window()->surface()->backgroundBlurRect());
-    EXPECT_EQ(18, picker->window()->surface()->backgroundBlurRadius());
+    EXPECT_EQ(ui::Theme::current().panelRadius, picker->window()->surface()->backgroundBlurRadius());
 
     EXPECT_EQ(3u, view()->list()->rowCount());
     EXPECT_EQ(0, view()->currentIndex());

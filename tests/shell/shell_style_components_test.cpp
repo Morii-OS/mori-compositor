@@ -466,7 +466,7 @@ TEST_F(ShellStyleComponentsTest, TheOsdTakesTheLooksRadiusAndMaterialLive)
     osd->volumeUp();
     const compositor::Surface *surface = osd->window()->surface();
     const render::GlassParams builtIn = surface->glass();
-    EXPECT_EQ(18, surface->backgroundBlurRadius());
+    EXPECT_EQ(ui::Theme::current().panelRadius, surface->backgroundBlurRadius());
 
     ShellStyle style;
     style.osd.radius = 12;
@@ -477,7 +477,7 @@ TEST_F(ShellStyleComponentsTest, TheOsdTakesTheLooksRadiusAndMaterialLive)
     EXPECT_EQ(builtIn.tintAlpha, surface->glass().tintAlpha);
 
     restyle({});
-    EXPECT_EQ(18, surface->backgroundBlurRadius());
+    EXPECT_EQ(ui::Theme::current().panelRadius, surface->backgroundBlurRadius());
     EXPECT_EQ(builtIn, surface->glass());
 }
 
@@ -638,7 +638,7 @@ TEST_F(ShellStyleComponentsTest, ALookChangeOnTheThemeRestylesTheShell)
     EXPECT_EQ(1, changes);
     theme.setLook({});
     EXPECT_EQ(2, changes);
-    EXPECT_EQ(18, osd->window()->surface()->backgroundBlurRadius());
+    EXPECT_EQ(ui::Theme::current().panelRadius, osd->window()->surface()->backgroundBlurRadius());
 
     theme.setLook(look);
     subscription.reset();
@@ -803,7 +803,7 @@ TEST_F(ShellStyleComponentsTest, ALookHangsTheOsdUnderItsBarItemAsAModule)
     EXPECT_FALSE(osd->hangsFromBar());
     osd->volumeUp();
     EXPECT_EQ(base::Size(shell::Osd::kWidth, shell::Osd::kHeight), osd->window()->wmWindow()->bounds().size());
-    EXPECT_EQ(18, surface->backgroundBlurRadius());
+    EXPECT_EQ(ui::Theme::current().panelRadius, surface->backgroundBlurRadius());
     EXPECT_TRUE(surface->castsShadow());
     EXPECT_TRUE(osd->track()->isVisible());
     osd->setBarCovered(nullptr);

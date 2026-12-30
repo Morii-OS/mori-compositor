@@ -36,6 +36,7 @@
 #include "shell/screenshot/screen_grabber.h"
 #include "shell/screenshot/screen_recording.h"
 #include "shell/shell.h"
+#include "ui/theme.h"
 #include "shell/shell_data.h"
 #include "shell/shell_window.h"
 #include "shell_test_util.h"
@@ -269,7 +270,9 @@ TEST_F(ScreenshotTest, CaptureModeCoversTheOutputWithTheToolbarAndASelection)
 
     const compositor::Surface *surface = window->surface();
     EXPECT_TRUE(surface->glass().enabled);
-    EXPECT_EQ(18, surface->backgroundBlurRadius());
+    // The toolbar is a surface the shell floats over the desktop, so it takes the scale's
+    // panel step - the same corner as the Control Center's.
+    EXPECT_EQ(ui::Theme::current().panelRadius, surface->backgroundBlurRadius());
     EXPECT_EQ(int(std::lround(toolbar.y())), surface->backgroundBlurRect().y());
 
     capture->startCaptureMode();
