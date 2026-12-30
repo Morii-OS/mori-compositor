@@ -39,6 +39,24 @@ struct DockMetrics {
     static constexpr int kSmallestBackgroundSize = 48;
     static constexpr int kLargestBackgroundSize = 240;
 
+    // The room between two icons, once its own setting. The base is what the icons have
+    // always been spaced by - 16 units at the base icon size - and the range is wide
+    // enough at both ends for a dock packed tight and a dock with air in it. 0 is a
+    // legal number: an icon row with nothing between the icons.
+    static constexpr int kBaseIconSpacing = 16;
+    static constexpr int kSmallestIconSpacing = 0;
+    static constexpr int kLargestIconSpacing = 48;
+    // What a dock with no spacing setting of its own uses: a value that means "the gap
+    // this icon size already drew", so an upgrade moves no pixel.
+    static constexpr int kInheritedIconSpacing = -1;
+
+    // How far a floating dock sits from the edge of the screen. The default is the gap
+    // the old Dock/EdgeMargins of 10 drew, half of it, so the number a person sees is the
+    // number of pixels between the dock and the edge and an upgrade keeps the dock it had.
+    static constexpr int kBaseEdgeSpacing = 5;
+    static constexpr int kSmallestEdgeSpacing = 0;
+    static constexpr int kLargestEdgeSpacing = 64;
+
     int iconSize = 54;
     int iconGap = 16;
     int lengthPadding = 16;
@@ -77,9 +95,14 @@ struct DockMetrics {
     // A background smaller than the icon row needs is raised to that floor instead of
     // clipping the icons, so the drawn thickness is max(backgroundSize,
     // minimumBackgroundSize(iconSize)). The value a person set is kept as set.
-    static DockMetrics forSizes(int iconSize, int backgroundSize)
+    static DockMetrics forSizes(int iconSize, int backgroundSize,
+                                int iconSpacing = kInheritedIconSpacing)
     {
         DockMetrics metrics = forIconSize(iconSize);
+        // Its own setting, and independent in both directions: this moves the icons apart
+        // and rescales nothing - not the icons, not the container, not the dots.
+        if (iconSpacing >= 0)
+            metrics.iconGap = std::max(0, iconSpacing);
         // The row that has to fit: the icons, the gap under them, and the dots.
         const int rowExtent = metrics.iconSize + metrics.dotGap + metrics.dotSize;
         const int wanted = std::max(minimumBackgroundSize(iconSize), std::max(1, backgroundSize));

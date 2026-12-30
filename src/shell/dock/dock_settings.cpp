@@ -23,6 +23,10 @@ DockSettings::DockSettings(std::string path)
     m_iconSizeSave.onTimeout = [this] { write("Dock/IconSize", m_iconSize); };
     m_backgroundSizeSave.setSingleShot(true);
     m_backgroundSizeSave.onTimeout = [this] { write("Dock/BackgroundSize", m_backgroundSize); };
+    m_iconSpacingSave.setSingleShot(true);
+    m_iconSpacingSave.onTimeout = [this] { write("Dock/IconSpacing", m_iconSpacing); };
+    m_edgeSpacingSave.setSingleShot(true);
+    m_edgeSpacingSave.onTimeout = [this] { write("Dock/EdgeSpacing", m_edgeSpacing); };
     m_magnifiedIconSizeSave.setSingleShot(true);
     m_magnifiedIconSizeSave.onTimeout = [this] { write("Dock/MagnifiedIconSize", m_magnifiedIconSize); };
 
@@ -30,6 +34,8 @@ DockSettings::DockSettings(std::string path)
                              [this](Values values) {
                                  const bool iconSize = values.iconSize != m_iconSize;
                                  const bool backgroundSize = values.backgroundSize != m_backgroundSize;
+                                 const bool iconSpacing = values.iconSpacing != m_iconSpacing;
+                                 const bool edgeSpacing = values.edgeSpacing != m_edgeSpacing;
                                  const bool direction = values.direction != m_direction;
                                  const bool visibility = values.visibility != m_visibility;
                                  const bool style = values.style != m_style;
@@ -39,6 +45,8 @@ DockSettings::DockSettings(std::string path)
                                  const bool magnifiedSize = values.magnifiedIconSize != m_magnifiedIconSize;
                                  m_iconSize = values.iconSize;
                                  m_backgroundSize = values.backgroundSize;
+                                 m_iconSpacing = values.iconSpacing;
+                                 m_edgeSpacing = values.edgeSpacing;
                                  m_direction = values.direction;
                                  m_visibility = values.visibility;
                                  m_style = values.style;
@@ -53,6 +61,10 @@ DockSettings::DockSettings(std::string path)
                                      iconSizeChanged();
                                  if (backgroundSize)
                                      backgroundSizeChanged();
+                                 if (iconSpacing)
+                                     iconSpacingChanged();
+                                 if (edgeSpacing)
+                                     edgeSpacingChanged();
                                  if (direction)
                                      directionChanged();
                                  if (visibility)
@@ -91,6 +103,19 @@ DockSettings::Values DockSettings::load(const std::string &path)
         settings.setValue("Dock/Style", int(Floating));
     if (!settings.contains("Dock/EdgeMargins"))
         settings.setValue("Dock/EdgeMargins", 10);
+    // The gap between icons had no key of its own: it was whatever the icon size scaled
+    // 16 units to. A file without Dock/IconSpacing is therefore given that number, so the
+    // dock an upgraded system was drawing is the dock it goes on drawing, and from then on
+    // the two settings are stored, read and written apart.
+    if (!settings.contains("Dock/IconSpacing"))
+        settings.setValue("Dock/IconSpacing",
+                          int(DockMetrics::forIconSize(
+                                  int(settings.intValue("Dock/IconSize", kBaseIconSize))).iconGap));
+    // The distance from the screen edge used to be a key nothing in the desktop could
+    // change, held at twice the gap it drew. Its half is what is stored now, so the dock
+    // does not jump 5 px on the way to becoming a setting.
+    if (!settings.contains("Dock/EdgeSpacing"))
+        settings.setValue("Dock/EdgeSpacing", int(settings.intValue("Dock/EdgeMargins", 10) / 2));
     if (!settings.contains("Dock/GlassTint"))
         settings.setValue("Dock/GlassTint", 0.5);
     if (!settings.contains("Dock/MinimizedArea"))
@@ -113,6 +138,12 @@ DockSettings::Values DockSettings::load(const std::string &path)
     values.visibility = Visibility(settings.intValue("Dock/Visibility", AlwaysShow));
     values.style = settings.intValue("Dock/Style", Floating) == int(Docked) ? Docked : Floating;
     values.edgeMargins = int(settings.intValue("Dock/EdgeMargins", 10));
+    values.iconSpacing = int(std::clamp<int64_t>(
+            settings.intValue("Dock/IconSpacing", DockMetrics::kBaseIconSpacing),
+            kSmallestIconSpacing, kLargestIconSpacing));
+    values.edgeSpacing = int(std::clamp<int64_t>(
+            settings.intValue("Dock/EdgeSpacing", DockMetrics::kBaseEdgeSpacing),
+            kSmallestEdgeSpacing, kLargestEdgeSpacing));
     values.glassTint = std::clamp(settings.doubleValue("Dock/GlassTint", 0.5), 0.0, 1.0);
     values.minimizedArea = settings.boolValue("Dock/MinimizedArea", true);
     values.minimizeEffect =
@@ -155,6 +186,31 @@ void DockSettings::setBackgroundSize(int backgroundSize)
     m_backgroundSize = backgroundSize;
     m_backgroundSizeSave.start(kIconSizeSaveDelay);
     backgroundSizeChanged();
+}
+
+// Writes Dock/IconSpacing and nothing else. Clamped to the setting's own range; the
+// spacing is absolute pixels rather than a share of the icon size, which is what makes it
+// a second control instead of a restatement of the first.
+void DockSettings::setIconSpacing(int spacing)
+{
+    spacing = int(std::clamp<int64_t>(spacing, kSmallestIconSpacing, kLargestIconSpacing));
+    if (m_iconSpacing == spacing)
+        return;
+    m_iconSpacing = spacing;
+    m_iconSpacingSave.start(kIconSizeSaveDelay);
+    iconSpacingChanged();
+}
+
+// Writes Dock/EdgeSpacing and nothing else. 0 puts the floating dock against the edge of
+// the screen; the ceiling is a dock far enough in to be read as a window.
+void DockSettings::setEdgeSpacing(int spacing)
+{
+    spacing = int(std::clamp<int64_t>(spacing, kSmallestEdgeSpacing, kLargestEdgeSpacing));
+    if (m_edgeSpacing == spacing)
+        return;
+    m_edgeSpacing = spacing;
+    m_edgeSpacingSave.start(kIconSizeSaveDelay);
+    edgeSpacingChanged();
 }
 
 void DockSettings::setDirection(Direction direction)
