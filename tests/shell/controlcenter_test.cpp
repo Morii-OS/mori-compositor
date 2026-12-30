@@ -1930,7 +1930,7 @@ TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsSeparateModulesGlass)
     // And back into the pill, the modules there again.
     key(KEY_ESC);
     frames(std::chrono::milliseconds(500));
-    ASSERT_EQ(9u, surface->backgroundBlurItems().size());
+    ASSERT_EQ(11u, surface->backgroundBlurItems().size());
     EXPECT_EQ(bluetooth, surface->backgroundBlurItems()[1]);
 }
 

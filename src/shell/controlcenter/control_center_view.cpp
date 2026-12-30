@@ -419,6 +419,10 @@ void ControlCenterView::layoutSeparate()
     }
     if (index)
         y += circleRows(index, kSeparateColumns) * (cell + gap) - gap;
+    // The discs were the last row, so they took no trailing gap; the charge and the session
+    // below them are rows of their own and stand kModuleGap away like every other pair.
+    if (index && (m_battery->isVisible() || m_session->isVisible()))
+        y += gap;
     if (m_battery->isVisible()) {
         m_battery->setGeometry({0, y, kSeparateWidth, CardItem::kHeight});
         y += CardItem::kHeight + gap;

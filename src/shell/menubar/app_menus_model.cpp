@@ -152,13 +152,11 @@ void AppMenusModel::buildSessionMenu()
 
 void AppMenusModel::refreshSessionMenu()
 {
-    const bool shown = m_sessionMenu->isOpen();
-    m_sessionMenu->close();
+    // An answer that arrives while the menu is open moves the rows, not the menu: closing it
+    // would leave the pointer and the keyboard somewhere the user did not ask them to go.
     m_sessionMenu->clear();
     buildSessionMenu();
     m_sessionMenu->itemsChanged();
-    if (shown)
-        updateShown();
 }
 
 void AppMenusModel::retranslate()
