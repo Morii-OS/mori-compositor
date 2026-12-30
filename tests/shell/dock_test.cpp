@@ -342,11 +342,12 @@ TEST_F(DockTest, AClickOnABuriedWindowBringsItBack)
     EXPECT_TRUE(windows.window(minimized)->minimized);
     windows.requests.clear();
 
-    model().clicked("files");
+    clickAndLand("files");
     EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(minimized));
+    EXPECT_FALSE(windows.window(minimized)->minimized);
+    EXPECT_EQ(windows.activeWindow(), minimized);
 
     // Hidden by the application menu rather than minimized.
-    windows.setActive(minimized);
     model().clicked("files");
     EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(minimized));
     windows.change(minimized, [](shell::TaskWindow &w) {

@@ -2071,7 +2071,10 @@ TEST_F(ShellComponentsTest, TheIconSpacingReachesTheDrawnRow)
         settle();
         EXPECT_EQ(iconSize + 40, pitch()) << "icon size " << iconSize;
         EXPECT_EQ(40, settings.iconSpacing());
-        EXPECT_EQ(140, dock->panelRect().height()) << "icon size " << iconSize;
+        // The container is the container, until the row needs more of it than it was given -
+        // which is the floor the background setting has always had, not the spacing's doing.
+        EXPECT_EQ(std::max(140, shell::DockMetrics::minimumBackgroundSize(iconSize)),
+                  dock->panelRect().height()) << "icon size " << iconSize;
     }
 
     // The tightest number the control offers is a real one: the icons come to rest against
