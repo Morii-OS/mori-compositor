@@ -79,7 +79,6 @@ public:
     void setVisibility(Visibility visibility);
     Style style() const { return m_style; }
     void setStyle(Style style);
-    int edgeMargins() const { return m_edgeMargins; }
     double glassTint() const { return m_glassTint; }
     // Clamped to 0..1; not a number is the default.
     void setGlassTint(double tint);
@@ -117,7 +116,6 @@ private:
         Direction direction = Bottom;
         Visibility visibility = AlwaysShow;
         Style style = Floating;
-        int edgeMargins = 10;
         double glassTint = 0.5;
         bool minimizedArea = true;
         MinimizeEffect minimizeEffect = Scale;
@@ -136,7 +134,6 @@ private:
     Direction m_direction = Bottom;
     Visibility m_visibility = AlwaysShow;
     Style m_style = Floating;
-    int m_edgeMargins = 10;
     double m_glassTint = 0.5;
     bool m_minimizedArea = true;
     MinimizeEffect m_minimizeEffect = Scale;

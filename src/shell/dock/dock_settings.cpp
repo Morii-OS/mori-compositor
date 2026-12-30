@@ -50,7 +50,6 @@ DockSettings::DockSettings(std::string path)
                                  m_direction = values.direction;
                                  m_visibility = values.visibility;
                                  m_style = values.style;
-                                 m_edgeMargins = values.edgeMargins;
                                  m_glassTint = values.glassTint;
                                  m_minimizedArea = values.minimizedArea;
                                  m_minimizeEffect = values.minimizeEffect;
@@ -112,8 +111,10 @@ DockSettings::Values DockSettings::load(const std::string &path)
                           int(DockMetrics::forIconSize(
                                   int(settings.intValue("Dock/IconSize", kBaseIconSize))).iconGap));
     // The distance from the screen edge used to be a key nothing in the desktop could
-    // change, held at twice the gap it drew. Its half is what is stored now, so the dock
-    // does not jump 5 px on the way to becoming a setting.
+    // change - Dock/EdgeMargins, held at twice the gap it drew, halved on the way to the
+    // one place that used it. Its half is what is stored now, so the dock does not jump
+    // 5 px on the way to becoming a setting, and the old key is left in the file for
+    // anything outside this shell that still reads it.
     if (!settings.contains("Dock/EdgeSpacing"))
         settings.setValue("Dock/EdgeSpacing", int(settings.intValue("Dock/EdgeMargins", 10) / 2));
     if (!settings.contains("Dock/GlassTint"))
@@ -137,7 +138,6 @@ DockSettings::Values DockSettings::load(const std::string &path)
     values.direction = Direction(settings.intValue("Dock/Direction", Bottom));
     values.visibility = Visibility(settings.intValue("Dock/Visibility", AlwaysShow));
     values.style = settings.intValue("Dock/Style", Floating) == int(Docked) ? Docked : Floating;
-    values.edgeMargins = int(settings.intValue("Dock/EdgeMargins", 10));
     values.iconSpacing = int(std::clamp<int64_t>(
             settings.intValue("Dock/IconSpacing", DockMetrics::kBaseIconSpacing),
             kSmallestIconSpacing, kLargestIconSpacing));
