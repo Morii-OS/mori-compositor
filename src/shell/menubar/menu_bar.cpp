@@ -89,7 +89,7 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                                           m_settingsPath))
     , m_brightness(sessionBus)
     , m_powerProfiles(std::make_unique<powerprofiles::PowerProfiles>(systemBus))
-    , m_powerActions(sessionBus)
+    , m_powerActions(sessionBus, systemBus)
 {
     for (int i = 0; i < kControlCount; ++i)
         m_controlShown[i] = controlInfo(Control(i)).fallback;

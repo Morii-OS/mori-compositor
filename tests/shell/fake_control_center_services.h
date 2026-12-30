@@ -53,6 +53,7 @@ public:
     void setCameraEnabled(bool enabled) override { camera = enabled; changed(); }
     bool microphoneEnabled() const override { return microphone; }
     void setMicrophoneEnabled(bool enabled) override { microphone = enabled; changed(); }
+    bool privacySwitchesAvailable() const override { return privacySwitches; }
     std::vector<shell::DeviceUser> deviceUsers() const override { return users; }
     shell::MediaState media() const override { return mediaState; }
     void mediaPrevious() override { media_.push_back("previous"); }
@@ -69,12 +70,21 @@ public:
     void setMuted(bool muted) override { mutedValue = muted; }
     std::vector<shell::AudioOutput> outputs() const override { return outputList; }
     void setDefaultOutput(uint32_t id) override { defaultRequested = int(id); }
-    int chargePercent() const override { return 80; }
+    bool batteryAvailable() const override { return battery; }
+    int chargePercent() const override { return charge; }
     bool onBattery() const override { return false; }
     std::string batteryStatus() const override { return "Charging paused at 80%"; }
     std::vector<std::string> powerProfiles() const override { return profiles; }
     std::string powerProfile() const override { return profile; }
     void setPowerProfile(const std::string &value) override { profile = value; changed(); }
+    bool canLockScreen() const override { return allowLock; }
+    bool canSuspend() const override { return allowSuspend; }
+    bool canRestart() const override { return allowRestart; }
+    bool canShutdown() const override { return allowShutdown; }
+    void lockScreen() override { session.push_back("lock"); }
+    void suspend() override { session.push_back("suspend"); }
+    void requestRestart() override { session.push_back("restart"); }
+    void requestShutdown() override { session.push_back("shutdown"); }
     void openSettings(const std::vector<std::string> &arguments) override { settings.push_back(arguments); }
 
     bool hardware = true;
@@ -88,6 +98,13 @@ public:
     bool bluetooth = true;
     bool slowBluetooth = false;
     bool dnd = false;
+    bool privacySwitches = true;
+    bool battery = false;
+    int charge = 80;
+    bool allowLock = true;
+    bool allowSuspend = true;
+    bool allowRestart = true;
+    bool allowShutdown = true;
     bool camera = false;
     bool microphone = false;
     int darkRequested = -1;
@@ -110,6 +127,7 @@ public:
     std::vector<std::string> media_;
     std::vector<shell::AudioOutput> outputList {{1, "Speakers", true}, {2, "HDMI", false}};
     std::vector<std::vector<std::string>> settings;
+    std::vector<std::string> session;
 };
 
 } // namespace cutefish::test

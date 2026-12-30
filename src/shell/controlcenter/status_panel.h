@@ -328,6 +328,10 @@ private:
     std::vector<std::string> m_profiles;
 };
 
+// What power-profile-<name> is called in the desktop's own words; empty for a profile it does
+// not know. The battery's tile and its page say the same thing about the same mode.
+std::string powerProfileName(const std::string &profile);
+
 } // namespace cutefish::shell
 
 #endif // CUTEFISH_SHELL_CONTROLCENTER_STATUS_PANEL_H_

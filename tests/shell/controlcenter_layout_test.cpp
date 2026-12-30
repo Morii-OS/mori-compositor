@@ -117,9 +117,19 @@ TEST(ControlCenterLayout, DefaultPanelFitsTheAvailableConnections)
         view->refresh();
         window.setSize({view->width(), view->windowHeight(1.75)});
         window.render();
-        const auto bottom = view->cameraCard()->geometry();
+        // The panel ends a gap below the last module it has room for, whichever
+        // module that is: the session row when the session answers for itself,
+        // otherwise whatever the services still support.
+        const ui::View *bottom = nullptr;
+        for (const ui::View *module : view->modules()) {
+            if (!module->isVisible())
+                continue;
+            if (!bottom || module->geometry().bottom() > bottom->geometry().bottom())
+                bottom = module;
+        }
+        ASSERT_NE(nullptr, bottom);
         for (double scale : {1.25, 1.75})
-            EXPECT_DOUBLE_EQ(10, view->windowHeight(scale) - bottom.y - bottom.height);
+            EXPECT_DOUBLE_EQ(10, view->windowHeight(scale) - bottom->geometry().bottom());
 
         EXPECT_FALSE(media->playButton()->isEnabled());
         const auto idleCover = media->cover()->geometry();

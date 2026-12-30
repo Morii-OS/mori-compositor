@@ -37,6 +37,8 @@ AppMenusModel::AppMenusModel(Shell *shell, AppMenuRegistrar *registrar, PowerAct
     m_applicationMenu = std::make_unique<ApplicationMenu>(shell->bus(), shell->taskWindows(), shell->tasks(),
                                                           registrar);
     buildSessionMenu();
+    if (m_power)
+        m_subscriptions.push_back(m_power->capabilitiesChanged.connect([this] { refreshSessionMenu(); }));
     m_applicationRowMenu->onAboutToShow = [this] { fillApplicationMenu(); };
     m_sessionMenu->onClosed = [this] { menuClosed(); };
     m_applicationRowMenu->onClosed = [this] { menuClosed(); };
@@ -102,6 +104,9 @@ AppMenusModel::~AppMenusModel()
     m_applicationRowMenu->close();
 }
 
+// The session's own rows, and only the ones this session is allowed to ask for. A row that
+// logind answers "no" to is left out rather than greyed: it is the desktop's own refusal, and
+// a row of its menu that cannot be chosen is not a menu the user can read.
 void AppMenusModel::buildSessionMenu()
 {
     ui::Menu &menu = *m_sessionMenu;
@@ -110,20 +115,20 @@ void AppMenusModel::buildSessionMenu()
     menu.addItem(tr("Settings"), [shell] { shell->openSettings(); });
     menu.addSeparator();
     PowerActions *power = m_power;
-    menu.addItem(tr("Suspend"), [power] {
+    const size_t suspend = menu.addItem(tr("Suspend"), [power] {
         if (power)
             power->suspend();
     });
-    menu.addItem(tr("Restart"), [power] {
+    const size_t restart = menu.addItem(tr("Restart"), [power] {
         if (power)
             power->request(PowerActions::Reboot);
     });
-    menu.addItem(tr("Shutdown"), [power] {
+    const size_t shutdown = menu.addItem(tr("Shutdown"), [power] {
         if (power)
             power->request(PowerActions::Shutdown);
     });
     menu.addSeparator();
-    menu.addItem(tr("Lock screen"), [power] {
+    const size_t lock = menu.addItem(tr("Lock screen"), [power] {
         if (power)
             power->lockScreen();
     });
@@ -131,6 +136,29 @@ void AppMenusModel::buildSessionMenu()
         if (power)
             power->request(PowerActions::Logout);
     });
+    if (!power)
+        return;
+    // A separator is the row before the group it ends.
+    const size_t powerSeparator = suspend - 1;
+    const size_t sessionSeparator = lock - 1;
+    menu.setItemVisible(suspend, power->canSuspend());
+    menu.setItemVisible(restart, power->canReboot());
+    menu.setItemVisible(shutdown, power->canPowerOff());
+    menu.setItemVisible(lock, power->canLockScreen());
+    // A group with nothing left in it takes its rule out with it.
+    menu.setItemVisible(powerSeparator, power->canSuspend() || power->canReboot() || power->canPowerOff());
+    menu.setItemVisible(sessionSeparator, power->canLockScreen());
+}
+
+void AppMenusModel::refreshSessionMenu()
+{
+    const bool shown = m_sessionMenu->isOpen();
+    m_sessionMenu->close();
+    m_sessionMenu->clear();
+    buildSessionMenu();
+    m_sessionMenu->itemsChanged();
+    if (shown)
+        updateShown();
 }
 
 void AppMenusModel::retranslate()

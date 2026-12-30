@@ -89,6 +89,8 @@ public:
 
 private:
     void buildSessionMenu();
+    // logind changed its mind about what this session may ask for.
+    void refreshSessionMenu();
     void retranslate();
     void fillApplicationMenu();
     void updateDesktop();

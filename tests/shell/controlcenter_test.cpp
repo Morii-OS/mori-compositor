@@ -1078,11 +1078,11 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
     EXPECT_EQ(0, glass.auraSpread);
     EXPECT_NE(wm::StackingLayer::UnderPanel, wm::layerFor(window->wmWindow()));
 
-    // Wi-Fi and Bluetooth as pills beside the media square, the two sliders,
-    // and a row of circles.
+    // Wi-Fi and Bluetooth as pills beside the media square, the two sliders, a
+    // row of circles, then the charge and the session across the grid.
     const double slider = view->soundSlider()->geometry().height;
     const std::vector<render::BackdropItem> &items = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(9u, items.size());
+    ASSERT_EQ(11u, items.size());
     EXPECT_EQ(base::RectF(0, 0, 140, 64), items[0].rect);
     EXPECT_EQ(32, items[0].radius);
     EXPECT_TRUE(items[0].circular);
@@ -1100,7 +1100,15 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
         EXPECT_EQ(32, items[i].radius);
         EXPECT_TRUE(items[i].circular);
     }
-    EXPECT_EQ(row + 64, bounds.height());
+    // The charge and the session are rows of their own: a disc with its words and
+    // four buttons each need the width the four cells give.
+    EXPECT_EQ(base::RectF(0, row + 76, 292, 56), items[9].rect);
+    EXPECT_EQ(16, items[9].radius);
+    EXPECT_FALSE(items[9].circular);
+    EXPECT_EQ(base::RectF(0, row + 144, 292, 64), items[10].rect);
+    EXPECT_EQ(16, items[10].radius);
+    EXPECT_FALSE(items[10].circular);
+    EXPECT_EQ(row + 208, bounds.height());
     EXPECT_EQ(view->darkModeCard()->mapToWindow({0, 0}).x, items[5].rect.x());
     EXPECT_EQ(view->microphoneCard()->mapToWindow({0, 0}).x, items[8].rect.x());
     // Each wears the Control Center's own glass until the look gives the
@@ -1157,20 +1165,20 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
             result.push_back(item.radius);
         return result;
     };
-    EXPECT_EQ((std::vector<double> {32, 32, 22, 22, 22, 32, 32, 32, 32}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 22, 22, 22, 32, 32, 32, 32, 22, 22}), radii());
     style.controlCenter.mediaRadius = 28;
     restyle(style);
-    EXPECT_EQ((std::vector<double> {32, 32, 28, 22, 22, 32, 32, 32, 32}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 28, 22, 22, 32, 32, 32, 32, 22, 22}), radii());
     style.controlCenter.moduleRadius.reset();
     restyle(style);
-    EXPECT_EQ((std::vector<double> {32, 32, 28, 16, 16, 32, 32, 32, 32}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 28, 16, 16, 32, 32, 32, 32, 16, 16}), radii());
 
     // Without wireless hardware Bluetooth's pill moves up; the square stays.
     services->hardware = false;
     services->changed();
     frame();
     const std::vector<render::BackdropItem> &fewer = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(8u, fewer.size());
+    ASSERT_EQ(10u, fewer.size());
     EXPECT_EQ(base::RectF(0, 0, 140, 64), fewer[0].rect);
     EXPECT_EQ(base::RectF(152, 0, 140, 140), fewer[1].rect);
     EXPECT_EQ(bounds.height(), window->drawnBounds().height());
@@ -1217,7 +1225,7 @@ TEST_F(ControlCenterTest, SeparateModulesDrawTheirContentsAtTheirOwnSizes)
     EXPECT_LT(users->geometry().width, 292);
     EXPECT_NEAR(146, users->geometry().x + users->geometry().width / 2, 0.01);
     const std::vector<render::BackdropItem> &items = surface->backgroundBlurItems();
-    ASSERT_EQ(10u, items.size());
+    ASSERT_EQ(12u, items.size());
     EXPECT_EQ(13, items[0].radius);
     EXPECT_TRUE(items[0].circular);
     EXPECT_EQ(26, items[0].rect.height());
@@ -1320,10 +1328,11 @@ TEST_F(ControlCenterTest, EachSeparateModulesLensFitsItsSize)
     frame();
     shell::ShellWindow *window = center->popupWindow(Panel::ControlCenter);
     const std::vector<render::BackdropItem> &items = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(10u, items.size());
+    ASSERT_EQ(12u, items.size());
     const render::GlassParams module = shell::panel::moduleGlass();
     // The pills, the sliders and the circles wear the module's material.
-    for (size_t i : {1u, 2u, 4u, 5u, 6u, 9u})
+    // The rows below the discs are modules too, in the same material.
+    for (size_t i : {1u, 2u, 4u, 5u, 6u, 9u, 10u, 11u})
         EXPECT_EQ(module, *items[i].glass) << i;
     // The media module, the largest, takes the look's wider lens over it.
     const render::GlassParams media = *items[3].glass;
@@ -1567,7 +1576,7 @@ TEST_F(ControlCenterTest, AFrostGivesSeparateModulesRoomToFadeOutIn)
     EXPECT_EQ(base::Rect(1440 - 16 - 292 - 100, 0, 100 + 292 + 16, bounds.height()), bounds);
     EXPECT_EQ(ui::RectF(100, 48, 292, modules), center->controlCenterPager()->geometry());
     const std::vector<render::BackdropItem> &items = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(9u, items.size());
+    ASSERT_EQ(11u, items.size());
     EXPECT_EQ(base::RectF(100, 48, 140, 64), items[0].rect);
     // The bar draws over the frost, and both over the windows.
     EXPECT_EQ(wm::StackingLayer::UnderPanel, wm::layerFor(window->wmWindow()));
@@ -1723,18 +1732,18 @@ TEST_F(ControlCenterTest, ADetailPageSlidesOverSeparateModulesOnThePanelsGlass)
     // frame; the page's fades in over the whole of it, in the panel's own
     // material and corner.
     const std::vector<render::BackdropItem> sliding = surface->backgroundBlurItems();
-    ASSERT_EQ(10u, sliding.size());
+    ASSERT_EQ(12u, sliding.size());
     const base::Rect bounds = window->drawnBounds();
     const base::RectF frame(0, 0, bounds.width(), bounds.height());
     EXPECT_FLOAT_EQ(float(1 - pager->progress()), sliding[0].opacity);
     EXPECT_LT(sliding[0].rect.x(), 0);
     EXPECT_EQ(frame, sliding[0].clip);
     EXPECT_FLOAT_EQ(shell::glassFixed(20), sliding[0].glass->displacement);
-    EXPECT_EQ(frame, sliding[9].rect);
-    EXPECT_EQ(20, sliding[9].radius);
-    EXPECT_FALSE(sliding[9].circular);
-    EXPECT_FLOAT_EQ(float(pager->progress()), sliding[9].opacity);
-    EXPECT_EQ(panelGlass, *sliding[9].glass);
+    EXPECT_EQ(frame, sliding[11].rect);
+    EXPECT_EQ(20, sliding[11].radius);
+    EXPECT_FALSE(sliding[11].circular);
+    EXPECT_FLOAT_EQ(float(pager->progress()), sliding[11].opacity);
+    EXPECT_EQ(panelGlass, *sliding[11].glass);
     // The page is as wide as the modules' grid.
     EXPECT_EQ(292, bounds.width());
 
@@ -1747,7 +1756,7 @@ TEST_F(ControlCenterTest, ADetailPageSlidesOverSeparateModulesOnThePanelsGlass)
     key(KEY_ESC);
     frames(std::chrono::milliseconds(500));
     ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
-    EXPECT_EQ(9u, surface->backgroundBlurItems().size());
+    EXPECT_EQ(11u, surface->backgroundBlurItems().size());
     EXPECT_EQ(292, window->drawnBounds().width());
 }
 
@@ -1875,13 +1884,13 @@ TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsSeparateModulesGlass)
     // corner and a material on their way to the panel's; the other modules'
     // fades out.
     const std::vector<render::BackdropItem> growing = surface->backgroundBlurItems();
-    ASSERT_EQ(9u, growing.size());
-    for (size_t i = 0; i < 8; ++i) {
+    ASSERT_EQ(11u, growing.size());
+    for (size_t i = 0; i < 10; ++i) {
         EXPECT_NE(bluetooth.rect, growing[i].rect) << i;
         EXPECT_LT(growing[i].opacity, 1) << i;
         EXPECT_GT(growing[i].opacity, 0) << i;
     }
-    const render::BackdropItem &sheet = growing[8];
+    const render::BackdropItem &sheet = growing[10];
     EXPECT_EQ(1, sheet.opacity);
     EXPECT_FALSE(sheet.circular);
     EXPECT_NEAR(pager->sheetRect().y, sheet.rect.y(), 0.5);
@@ -2102,4 +2111,155 @@ TEST_F(ControlCenterTest, DefaultPanelFollowsDeviceChangesWhileOpen)
     clickView(Panel::ControlCenter, center->controlCenterPager()->detailPage()->settingsLink());
     ASSERT_FALSE(services->settings.empty());
     EXPECT_EQ((std::vector<std::string> {"-m", "ethernet"}), services->settings.back());
+}
+
+// A control the system will not answer for is worse than none: it promises a thing the
+// machine then does not do. So each of these rows asks first, and says nothing until it
+// has an answer.
+TEST_F(ControlCenterTest, TheSessionRowOffersOnlyWhatTheSessionAllows)
+{
+    using Action = shell::SessionTile::Action;
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    auto *view = center->controlCenterView();
+    auto *session = view->session();
+    EXPECT_TRUE(session->isVisible());
+    EXPECT_EQ((std::vector<Action> {Action::Lock, Action::Suspend, Action::Restart, Action::Shutdown}),
+              session->shownActions());
+
+    // A machine whose session may not restart or switch off loses those two buttons; the
+    // row keeps the room the rest needs.
+    services->allowRestart = false;
+    services->allowShutdown = false;
+    services->changed();
+    frame();
+    EXPECT_EQ((std::vector<Action> {Action::Lock, Action::Suspend}), session->shownActions());
+    EXPECT_FALSE(session->hasCapability(Action::Restart));
+    EXPECT_TRUE(session->hasCapability(Action::Lock));
+
+    // With nothing left to offer there is no row at all, and the panel is shorter by it.
+    const int whole = center->popupWindow(Panel::ControlCenter)->drawnBounds().height();
+    services->allowLock = false;
+    services->allowSuspend = false;
+    services->changed();
+    frame();
+    EXPECT_FALSE(session->isVisible());
+    EXPECT_TRUE(session->shownActions().empty());
+    EXPECT_LT(center->popupWindow(Panel::ControlCenter)->drawnBounds().height(), whole);
+
+    // An answer that arrives later is taken up without anyone reopening the panel.
+    services->allowShutdown = true;
+    services->changed();
+    frame();
+    EXPECT_TRUE(session->isVisible());
+    EXPECT_EQ((std::vector<Action> {Action::Shutdown}), session->shownActions());
+    EXPECT_EQ(whole, center->popupWindow(Panel::ControlCenter)->drawnBounds().height());
+}
+
+// The buttons are not pictures of buttons: each one goes to the session and asks.
+TEST_F(ControlCenterTest, TheSessionButtonsAskTheSession)
+{
+    using Action = shell::SessionTile::Action;
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    auto *session = center->controlCenterView()->session();
+    clickView(Panel::ControlCenter, session->controlAt(Action::Lock));
+    EXPECT_EQ(std::vector<std::string> {"lock"}, services->session);
+    clickView(Panel::ControlCenter, session->controlAt(Action::Suspend));
+    clickView(Panel::ControlCenter, session->controlAt(Action::Restart));
+    clickView(Panel::ControlCenter, session->controlAt(Action::Shutdown));
+    EXPECT_EQ((std::vector<std::string> {"lock", "suspend", "restart", "shutdown"}), services->session);
+}
+
+TEST_F(ControlCenterTest, ThePowerRowTellsTheChargeAndAsksForTheNextMode)
+{
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    auto *view = center->controlCenterView();
+    auto *card = view->batteryCard();
+    // No battery in the machine, but modes to choose: it is called Power and says only
+    // what it knows.
+    EXPECT_TRUE(card->isVisible());
+    EXPECT_EQ("Power", card->titleLabel()->text());
+    EXPECT_EQ("Balanced", card->statusLabel()->text());
+
+    // A click takes the next mode the machine offers, in the round.
+    clickPlate(card);
+    EXPECT_EQ("power-saver", services->profile);
+    frame();
+    EXPECT_EQ("Power save", card->statusLabel()->text());
+    clickPlate(card);
+    EXPECT_EQ("balanced", services->profile);
+
+    // With a battery the same row reports it, charge and mode together.
+    services->battery = true;
+    services->changed();
+    frame();
+    EXPECT_EQ("Battery", card->titleLabel()->text());
+    EXPECT_EQ("80% · Balanced", card->statusLabel()->text());
+
+    // The chevron is the whole story: the battery page, with only the modes there are.
+    clickView(Panel::ControlCenter, card->chevron());
+    frames(std::chrono::milliseconds(420));
+    auto *page = dynamic_cast<shell::BatteryPanel *>(center->controlCenterPager()->detailPage());
+    ASSERT_NE(nullptr, page);
+    ASSERT_EQ(3u, page->rows().size());
+    EXPECT_EQ(2u, std::count_if(page->rows().begin(), page->rows().end(),
+                                [](const shell::PanelRow *row) { return row->isVisible(); }));
+    EXPECT_TRUE(page->rows()[1]->isActive());
+    clickView(Panel::ControlCenter, page->rows()[0]);
+    frames(std::chrono::milliseconds(5));
+    EXPECT_EQ("power-saver", services->profile);
+    key(KEY_ESC);
+    frames(std::chrono::milliseconds(420));
+
+    // Neither a charge nor a choice: nothing to say, so no row and a shorter panel.
+    const int whole = center->popupWindow(Panel::ControlCenter)->drawnBounds().height();
+    services->battery = false;
+    services->profiles.clear();
+    services->changed();
+    frame();
+    EXPECT_FALSE(card->isVisible());
+    EXPECT_EQ(whole - 66, center->popupWindow(Panel::ControlCenter)->drawnBounds().height());
+}
+
+// A privacy switch with no service behind it would sit there saying the camera is off
+// while nothing at all is switched.
+TEST_F(ControlCenterTest, PrivacySwitchesNoServiceAnswersForAreLeftOut)
+{
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    auto *view = center->controlCenterView();
+    auto *window = center->popupWindow(Panel::ControlCenter);
+    const int whole = window->drawnBounds().height();
+    ASSERT_TRUE(view->cameraCard()->isVisible());
+    ASSERT_TRUE(view->microphoneCard()->isVisible());
+
+    // No privacy service to ask: the two switches are left out rather than drawn dead.
+    services->privacySwitches = false;
+    services->changed();
+    frame();
+    EXPECT_FALSE(view->cameraCard()->isVisible());
+    EXPECT_FALSE(view->microphoneCard()->isVisible());
+    EXPECT_TRUE(view->darkModeCard()->isVisible());
+    EXPECT_TRUE(view->doNotDisturbCard()->isVisible());
+    // Two circles less is one row less, and the panel is shorter by exactly that.
+    EXPECT_EQ(whole - 66, window->drawnBounds().height());
+    const ui::View *bottom = nullptr;
+    for (const ui::View *module : view->modules()) {
+        if (module->isVisible() && (!bottom || module->geometry().bottom() > bottom->geometry().bottom()))
+            bottom = module;
+    }
+    ASSERT_NE(nullptr, bottom);
+    EXPECT_EQ(bottom, view->session());
+    EXPECT_DOUBLE_EQ(10, view->windowHeight(1.75) - bottom->geometry().bottom());
+
+    // A service that answers later brings the switches back without anyone closing the
+    // panel first.
+    services->privacySwitches = true;
+    services->changed();
+    frame();
+    EXPECT_TRUE(view->cameraCard()->isVisible());
+    EXPECT_TRUE(view->microphoneCard()->isVisible());
+    EXPECT_EQ(whole, window->drawnBounds().height());
 }

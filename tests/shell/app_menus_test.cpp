@@ -457,6 +457,39 @@ protected:
     }
 };
 
+// org.freedesktop.login1.Manager for one seat: the four answers the desktop reads about
+// what this session may ask for. The name goes back to the bus when the test is done, so
+// the rest of the binary sees a desktop with nothing to tell it.
+class FakeLogin1
+{
+public:
+    explicit FakeLogin1(dbus::Connection *bus)
+        : m_object(bus, "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
+        , m_bus(bus)
+    {
+        for (const char *name : {"CanLockScreen", "CanSuspend", "CanReboot", "CanPowerOff"}) {
+            m_answers[name] = "yes";
+            const std::string key = name;
+            m_object.addProperty(key, [this, key] { return m_answers[key]; });
+        }
+        EXPECT_TRUE(m_bus->requestName("org.freedesktop.login1"));
+        EXPECT_TRUE(m_object.publish());
+    }
+
+    ~FakeLogin1() { m_bus->releaseName("org.freedesktop.login1"); }
+
+    void set(const std::string &name, const std::string &answer)
+    {
+        m_answers[name] = answer;
+        m_object.emitPropertiesChanged({name});
+    }
+
+private:
+    dbus::Object m_object;
+    dbus::Connection *m_bus;
+    std::map<std::string, std::string> m_answers;
+};
+
 } // namespace
 
 TEST_F(AppMenusTest, TheBrandEntryAloneWithNothingFocusedAndNoDesktopMenu)
@@ -558,6 +591,53 @@ TEST_F(AppMenusTest, TheSessionMenuOpensUnderItsPlateAndClosesOnASecondClick)
     click(700, 500);
     EXPECT_EQ(-1, view->currentIndex());
     EXPECT_TRUE(manager.popupGrabs().empty());
+}
+
+// A seat that is refused an action is not offered one: the row goes, and the rule that led
+// to it goes with it.
+TEST_F(AppMenusTest, TheSessionMenuShowsOnlyWhatTheSeatIsAllowedToAsk)
+{
+    // The bar reads its answers from the session bus it was built on.
+    FakeLogin1 login(dbus::Connection::session(core::mainLoop()));
+    login.set("CanSuspend", "no");
+    login.set("CanReboot", "no");
+    login.set("CanPowerOff", "auth_cancelled");
+    ASSERT_TRUE(test::runUntil([&] {
+        return !menuBar->powerActions().canSuspend() && !menuBar->powerActions().canReboot()
+                && !menuBar->powerActions().canPowerOff();
+    })) << "the bar never read logind's answer";
+
+    click(entryCentre(0).x(), 16);
+    ui::Menu *menu = view->openMenu();
+    ASSERT_NE(nullptr, menu);
+    ASSERT_TRUE(menu->isOpen());
+    // About, Settings, a rule, Suspend, Restart, Shutdown, a rule, Lock screen, Log out.
+    ASSERT_EQ(9u, menu->itemCount());
+    EXPECT_TRUE(menu->isItemVisible(0));
+    EXPECT_TRUE(menu->isItemVisible(1));
+    EXPECT_FALSE(menu->isItemVisible(2));
+    EXPECT_FALSE(menu->isItemVisible(3));
+    EXPECT_FALSE(menu->isItemVisible(4));
+    EXPECT_FALSE(menu->isItemVisible(5));
+    EXPECT_TRUE(menu->isItemVisible(6));
+    EXPECT_TRUE(menu->isItemVisible(7));
+    EXPECT_TRUE(menu->isItemVisible(8));
+
+    // An answer that moves while the menu is open moves the menu: the seat is let sleep
+    // again, and the row comes back without anyone closing and opening it.
+    login.set("CanSuspend", "yes");
+    ASSERT_TRUE(test::runUntil([&] { return menu->isItemVisible(3); }));
+    EXPECT_TRUE(menu->isItemVisible(2));
+    EXPECT_TRUE(menu->isOpen());
+
+    // A lock screen that will not run takes its own rule out with it, leaving the entries
+    // the desktop answers for itself and the way out.
+    login.set("CanLockScreen", "no");
+    ASSERT_TRUE(test::runUntil([&] { return !menu->isItemVisible(7); }));
+    EXPECT_FALSE(menu->isItemVisible(6));
+    EXPECT_TRUE(menu->isItemVisible(8));
+
+    key(KEY_ESC);
 }
 
 TEST_F(AppMenusTest, TheDesktopShowsItsMainMenu)

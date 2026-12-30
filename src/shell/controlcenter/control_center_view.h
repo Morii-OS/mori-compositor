@@ -25,6 +25,7 @@ class CardItem;
 class ControlCenterServices;
 class DeviceUsersTile;
 class MediaTile;
+class SessionTile;
 class StatusPanelView;
 class TileSlider;
 
@@ -64,15 +65,20 @@ public:
     CardItem *doNotDisturbCard() const { return m_doNotDisturb; }
     CardItem *cameraCard() const { return m_camera; }
     CardItem *microphoneCard() const { return m_microphone; }
+    CardItem *batteryCard() const { return m_battery; }
+    SessionTile *session() const { return m_session; }
     DeviceUsersTile *deviceUsers() const { return m_users; }
     MediaTile *media() const { return m_media; }
     TileSlider *brightnessSlider() const { return m_brightness; }
     TileSlider *soundSlider() const { return m_sound; }
+    // Every module, in the order the panel draws them.
+    std::vector<ui::View *> modules() const;
 
     std::function<void()> onWirelessDetail;
     std::function<void()> onEthernetDetail;
     std::function<void()> onBluetoothDetail;
     std::function<void()> onSoundDetail;
+    std::function<void()> onBatteryDetail;
     std::function<void()> onHeightChanged;
 
 protected:
@@ -82,13 +88,27 @@ private:
     static constexpr double kInnerWidth = kWidth - 2 * kGap;
     static constexpr double kColumn = (kInnerWidth - kGap) / 2;
     static constexpr double kRowStep = panel::kCardHeight + kGap;
+    // Tiles go two to a row, separate modules four.
+    static constexpr size_t kToggleColumns = 2;
+    static constexpr size_t kSeparateColumns = 4;
 
     void updateConnections();
+    // The profile a click on the battery's disc asks for, empty where there is nothing to
+    // switch between.
+    std::string nextPowerProfile() const;
+    void cyclePowerProfile();
     double layoutHeight() const;
     double separateHeight() const;
     void layoutSeparate();
     std::vector<CardItem *> pills() const;
+    // The toggles the panel has room for, in the order it draws them.
     std::vector<CardItem *> circles() const;
+    // Every toggle, whether the system can answer for it or not.
+    std::vector<CardItem *> allCircles() const;
+    // How many rows of them a grid `columns` wide needs.
+    static size_t circleRows(size_t shown, size_t columns);
+    // How tall the toggles' grid is, as it is laid out.
+    double circleGridHeight() const;
 
     ControlCenterServices &m_services;
     DeviceUsersTile *m_users;
@@ -99,6 +119,8 @@ private:
     CardItem *m_doNotDisturb;
     CardItem *m_camera;
     CardItem *m_microphone;
+    CardItem *m_battery;
+    SessionTile *m_session;
     MediaTile *m_media;
     TileSlider *m_brightness;
     TileSlider *m_sound;

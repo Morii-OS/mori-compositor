@@ -138,6 +138,9 @@ public:
     virtual void setCameraEnabled(bool enabled) = 0;
     virtual bool microphoneEnabled() const = 0;
     virtual void setMicrophoneEnabled(bool enabled) = 0;
+    // Whether this system has privacy switches at all. A tile that cannot switch anything
+    // off is not a privacy control, so the panel asks before it draws one.
+    virtual bool privacySwitchesAvailable() const = 0;
     virtual std::vector<DeviceUser> deviceUsers() const = 0;
 
     virtual MediaState media() const = 0;
@@ -160,12 +163,26 @@ public:
     virtual std::vector<AudioOutput> outputs() const = 0;
     virtual void setDefaultOutput(uint32_t id) = 0;
 
+    // False on a machine with no battery: no charge, no power source to switch.
+    virtual bool batteryAvailable() const = 0;
     virtual int chargePercent() const = 0;
     virtual bool onBattery() const = 0;
     virtual std::string batteryStatus() const = 0;
     virtual std::vector<std::string> powerProfiles() const = 0;
     virtual std::string powerProfile() const = 0;
     virtual void setPowerProfile(const std::string &profile) = 0;
+
+    // The session's own actions. Each one is a button only where the session is allowed to
+    // ask for it: a control that is answered with "no" is a picture of a control.
+    virtual bool canLockScreen() const = 0;
+    virtual bool canSuspend() const = 0;
+    virtual bool canRestart() const = 0;
+    virtual bool canShutdown() const = 0;
+    virtual void lockScreen() = 0;
+    virtual void suspend() = 0;
+    // Restart and shutdown go through the session's confirmation.
+    virtual void requestRestart() = 0;
+    virtual void requestShutdown() = 0;
 
     virtual void openSettings(const std::vector<std::string> &arguments) = 0;
 
