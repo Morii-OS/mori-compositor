@@ -693,7 +693,7 @@ void ControlCenterPager::slideTo(double target)
     m_detail->setLayered(true);
     if (!m_sheet) {
         setClipsChildren(true);
-        setChildClipRadius(componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius));
+        setChildClipRadius(panel::panelRadius());
     }
     m_tween->start();
 }
@@ -776,7 +776,7 @@ base::RectF ControlCenterPager::glassRoom() const
 
 double ControlCenterPager::sourceRadius() const
 {
-    const double page = componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius);
+    const double page = panel::panelRadius();
     return m_source && m_source->isVisible() ? m_main->radiusOf(m_source) : page;
 }
 
@@ -791,7 +791,7 @@ ui::RectF ControlCenterPager::sheetRect() const
 double ControlCenterPager::sheetRadius() const
 {
     const ui::RectF sheet = sheetRect();
-    const double page = componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius);
+    const double page = panel::panelRadius();
     return std::min(lerp(sourceRadius(), page, m_progress), std::min(sheet.width, sheet.height) / 2);
 }
 
@@ -894,7 +894,7 @@ void ControlCenterPager::appendPanelGlass(std::vector<render::BackdropItem> &ite
     const ui::PointF end = mapToWindow({rect.x + rect.width, rect.y + rect.height});
     render::BackdropItem panel;
     panel.rect = base::RectF(snapped(start.x), snapped(start.y), snapped(end.x - start.x), snapped(end.y - start.y));
-    panel.radius = componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius);
+    panel.radius = panel::panelRadius();
     const std::optional<PresenceStyle> &style = shellStyle().controlCenter.presence;
     items.push_back(presentItem(panel, panel::controlCenterGlass(), style.value_or(PresenceStyle {}), presence));
 }
@@ -925,7 +925,7 @@ std::vector<render::BackdropItem> ControlCenterPager::glass(const GlassPresence 
     if (m_detail && !frame.isEmpty()) {
         render::BackdropItem page;
         page.rect = frame;
-        page.radius = componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius);
+        page.radius = panel::panelRadius();
         page.opacity = float(m_progress);
         const std::optional<PresenceStyle> &style = shellStyle().controlCenter.presence;
         items.push_back(presentItem(page, panel::controlCenterGlass(), style.value_or(PresenceStyle {}), presence));

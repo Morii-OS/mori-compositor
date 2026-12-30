@@ -23,8 +23,10 @@ class View;
 namespace cutefish::shell::panel {
 
 inline constexpr double kPopupMargin = 6;
-inline constexpr double kPanelRadius = 16;
-inline constexpr double kTileRadius = 12;
+// A tile's corner sits this much inside the panel's, so it stays visibly a tile
+// whatever radius the look gives the panel. The built-in pair is the scale's panel
+// step (16) and its card step (12); the difference is what is kept, not the numbers.
+inline constexpr double kTileInset = 4;
 inline constexpr double kCardHeight = 56;
 inline constexpr double kTileShadowSigma = 1.5;
 inline constexpr double kTileShadowOffset = 1;
@@ -66,6 +68,10 @@ render::GlassParams panelGlass(bool dark);
 render::GlassParams panelGlass();
 // The Control Center's own glass, with the look's material.
 render::GlassParams controlCenterGlass();
+// The Control Center's own corner: the scale's panel step, unless the look gives the
+// panel a radius. Its glass, its pages and the clip that keeps a page inside them all
+// take this, so the panel has one corner rather than one per file.
+double panelRadius();
 // Whether the look draws each Control Center module as its own glass.
 bool separateModules();
 // A separate module's glass, and its corner where it is neither a pill nor a

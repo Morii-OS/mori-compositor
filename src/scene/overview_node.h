@@ -235,7 +235,6 @@ public:
     static constexpr double kCloseOverhangY = 5;
     static base::RectF closeButtonRect(const base::RectF &preview);
 
-    static constexpr double kPreviewRadius = 8;
     static constexpr int kLabelPixelSize = 13;
     static constexpr double kPreviewRefreshMs = 500;
     static constexpr int kPreviewsPerFrame = 1;

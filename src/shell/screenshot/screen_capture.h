@@ -98,8 +98,6 @@ public:
     static constexpr int kToolbarGap = 12;
     static constexpr int kToolbarScreenMargin = 32;
     static constexpr std::chrono::milliseconds kPointerSettle {150};
-    // The compositor's rounded window corners.
-    static constexpr double kWindowRadius = 14;
     // Captures in a row reuse the overlays.
     static constexpr std::chrono::seconds kOverlayExpiry {60};
 

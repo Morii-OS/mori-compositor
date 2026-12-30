@@ -495,7 +495,7 @@ void ControlCenter::applyGlass(Open &open, ShellComponent component)
         applyModulesGlass(open);
         return;
     }
-    const double radius = componentRadius(component, panel::kPanelRadius);
+    const double radius = componentRadius(component, ui::Theme::current().panelRadius);
     open.glassItems.clear();
     render::GlassParams glass = componentGlass(component, panel::panelGlass(open.dark), open.dark);
     const std::optional<PresenceStyle> &presence = shellStyle().controlCenter.presence;
@@ -667,7 +667,7 @@ double ControlCenter::detailMaximumHeight() const
 double ControlCenter::rowRadius(bool detail) const
 {
     return std::max(0.0, componentRadius(detail ? ShellComponent::ControlCenter : ShellComponent::MenubarPanel,
-                                         panel::kPanelRadius)
+                                         ui::Theme::current().panelRadius)
                                  - status_panel::kBackgroundMargin);
 }
 

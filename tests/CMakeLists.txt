@@ -376,6 +376,12 @@ endif()
 
 add_subdirectory(shell)
 
+# The shared corner-radius scale, checked against this repository's sources. Stdlib
+# Python and a read of src/, so it costs nothing and it fails the build the moment a
+# surface starts rounding itself with a number of its own again.
+add_test(NAME design-token-drift
+    COMMAND ${CUTEFISH_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/design-token-drift.py)
+
 # The last test fails when a test left a process behind or ran outside the
 # launcher; ctest runs it after every other test, also when only some are
 # chosen.

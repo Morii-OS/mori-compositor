@@ -25,6 +25,16 @@ using cutefish::i18n::tr;
 
 namespace cutefish::shell {
 
+double ClipboardPickerView::cardRadius()
+{
+    return ui::Theme::current().panelRadius;
+}
+
+double ClipboardPickerView::rowRadius()
+{
+    return std::max(0.0, cardRadius() - kPadding);
+}
+
 // Twice the icon, whatever the scale.
 static constexpr int kThumbnailPixels = ClipboardPickerView::kIconSize * 2;
 
@@ -161,7 +171,7 @@ protected:
     void paint(ui::Painter &painter) override
     {
         if (m_selected) {
-            painter.drawRoundedRect(localRect(), {ClipboardPickerView::kRowRadius, 0, ui::themeCorners()},
+            painter.drawRoundedRect(localRect(), {ClipboardPickerView::rowRadius(), 0, ui::themeCorners()},
                                     ui::Theme::current().highlight);
         }
     }
@@ -259,7 +269,8 @@ protected:
 
     void paint(ui::Painter &painter) override
     {
-        painter.drawRoundedRect(localRect(), {kCardRadius, 0, ui::themeCorners()}, surfaceColor().withAlpha(0.92));
+        painter.drawRoundedRect(localRect(), {ClipboardPickerView::cardRadius(), 0, ui::themeCorners()},
+                                surfaceColor().withAlpha(0.92));
     }
 
     bool keyPress(const ui::KeyEvent &event) override

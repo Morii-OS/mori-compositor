@@ -66,6 +66,10 @@ protected:
         if (width <= 0 || frame <= 0)
             return;
         const bool dark = ui::Theme::current().darkMode;
+        // The card's corner is the scale's card step; a card peeking from behind it is
+        // rounder the further back it sits, but never rounder than the smallest step.
+        const double card = NotificationCentre::cardRadius();
+        const double peekFloor = ui::Theme::current().smallRadius;
 
         // Stacked peek cards behind the lead card, back to front.
         for (int index = 1; index >= 0; --index) {
@@ -76,7 +80,7 @@ protected:
             const double inset = level * 10.0;
             const double peekBottom = frame + level * kPeekStep;
             const double peekHeight = std::min(frame, 48.0);
-            const double peekRadius = std::max(8.0, kRadius - level * 2.0);
+            const double peekRadius = std::max(peekFloor, card - level * 2.0);
             const ui::RectF peekRect {inset, peekBottom - peekHeight, std::max(0.0, width - inset * 2), peekHeight};
             const ui::RectF stripClip {-24.0, frame - 1.0, width + 48.0, peekBottom - frame + 32.0};
             painter.save();
@@ -90,9 +94,9 @@ protected:
         }
 
         const ui::RectF cardRect {0, 0, width, frame};
-        paintFloatingGlassChrome(painter, cardRect, kRadius, ui::themeCorners(), 1.0);
+        paintFloatingGlassChrome(painter, cardRect, card, ui::themeCorners(), 1.0);
         if (m_row->card()->isHoveredWithClose() && !m_row->dismissing) {
-            painter.fillRoundedRect(cardRect, kRadius,
+            painter.fillRoundedRect(cardRect, card,
                                     dark ? rgba(1, 1, 1, 0.04) : rgba(1, 1, 1, 0.14),
                                     ui::themeCorners());
         }
@@ -108,7 +112,7 @@ public:
     CardFrame()
     {
         setClipsChildren(true);
-        setChildClipRadius(NotificationCentre::kRadius);
+        setChildClipRadius(NotificationCentre::cardRadius());
     }
 };
 
@@ -287,6 +291,8 @@ void NotificationCentre::Row::appendBackdrop(std::vector<render::BackdropItem> &
         return;
     const double width = m_content->geometry().width;
     const double scale = m_scale.value();
+    const double card = NotificationCentre::cardRadius();
+    const double peekFloor = ui::Theme::current().smallRadius;
     const base::RectF leadRect = mappedRect({0, 0, width, frame});
     if (leadRect.isEmpty())
         return;
@@ -311,11 +317,11 @@ void NotificationCentre::Row::appendBackdrop(std::vector<render::BackdropItem> &
         }
         if (clip.isEmpty() || !peekRect.intersects(clip))
             continue;
-        items.push_back({peekRect, std::max(8.0, kRadius - level * 2.0) * scale, float(peekAlpha), false, clip});
+        items.push_back({peekRect, std::max(peekFloor, card - level * 2.0) * scale, float(peekAlpha), false, clip});
     }
 
     if (leadRect.intersects(scrollClip))
-        items.push_back({leadRect, kRadius * scale, float(opacity), false, scrollClip});
+        items.push_back({leadRect, card * scale, float(opacity), false, scrollClip});
 
     const ui::View *close = m_card->closeButton();
     if (close->isVisible()) {

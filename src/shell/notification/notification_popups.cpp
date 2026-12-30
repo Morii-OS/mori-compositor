@@ -170,11 +170,17 @@ void NotificationPopups::Banner::updateTimer()
         m_timer.stop();
 }
 
+double NotificationPopups::cardRadius()
+{
+    return ui::Theme::current().bigRadius;
+}
+
 void NotificationPopups::Banner::updateGlass()
 {
     const bool dark = ui::Theme::current().darkMode;
     std::vector<render::BackdropItem> items;
-    items.push_back({base::RectF(kPadX, kPadY, kWidth, m_height), kRadius, 1.0f, false, {}});
+    items.push_back({base::RectF(kPadX, kPadY, kWidth, m_height), NotificationPopups::cardRadius(), 1.0f, false,
+                     {}});
     const ui::View *close = m_card->closeButton();
     if (close->isVisible()) {
         const ui::RectF rect = close->geometry();
@@ -190,7 +196,8 @@ void NotificationPopups::Banner::updateGlass()
     }
     m_window->setInputRegion(input);
     ui::Path body;
-    body.addRoundedRect({double(kPadX), double(kPadY), double(kWidth), double(m_height)}, kRadius, kRadius);
+    body.addRoundedRect({double(kPadX), double(kPadY), double(kWidth), double(m_height)},
+                        NotificationPopups::cardRadius(), NotificationPopups::cardRadius());
     m_window->surface()->setBodyShape(body);
     m_window->setBackgroundBlurItems(items, dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6));
 }

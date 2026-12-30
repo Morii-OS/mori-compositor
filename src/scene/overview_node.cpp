@@ -38,7 +38,14 @@ constexpr int kTitlePixelSize = 13;
 constexpr int kTitleMaxWidth = 360;
 constexpr double kTitlePaddingX = 12;
 constexpr double kTitlePaddingY = 6;
-constexpr double kTitleRadius = 6;
+// The overview's chips: a desk preview, the "new desk" tile and a desk's title plate.
+// The smallest step of the shared scale, which is what the Control Center's own artwork
+// and a scroll bar take, rather than two numbers this file kept to itself.
+double chipRadius()
+{
+    return ui::Theme::current().smallRadius;
+}
+
 constexpr double kRingWidth = 2;
 constexpr double kRingOffset = 3;
 constexpr double kLabelGap = 6;
@@ -763,7 +770,7 @@ void OverviewNode::renderChrome(render::Renderer &renderer, const base::Rect &vi
                          size.height() + 2 * kTitlePaddingY);
             plate.moveCenter(rect.center());
             plate = snapped(plate, scale);
-            const render::RoundedShape shape {plate, kTitleRadius};
+            const render::RoundedShape shape {plate, chipRadius()};
             render::GlassParams blur;
             blur.opacity = opacity;
             renderer.pushRoundedClip(shape);
@@ -987,7 +994,7 @@ void OverviewDeskBarNode::renderDesk(render::Renderer &renderer, const Desk &des
         return;
     const double density = renderer.rasterScale();
     const base::RectF body = snapped(scaledFromTop(rect, scale), density);
-    const double radius = kPreviewRadius * scale;
+    const double radius = chipRadius() * scale;
     renderer.pushRoundedClip(render::RoundedShape {body, radius});
     if (preview)
         renderer.drawTextureF(preview, body, opacity);
@@ -1044,11 +1051,11 @@ void OverviewDeskBarNode::renderNewDesk(render::Renderer &renderer, const base::
     const double density = renderer.rasterScale();
     render::GlassParams blur;
     blur.opacity = opacity;
-    renderer.pushRoundedClip({rect, kPreviewRadius});
-    renderer.drawBackgroundBlur(rect.toEnclosingRect(), base::roundToInt(kPreviewRadius), rect.toEnclosingRect(),
+    renderer.pushRoundedClip({rect, chipRadius()});
+    renderer.drawBackgroundBlur(rect.toEnclosingRect(), base::roundToInt(chipRadius()), rect.toEnclosingRect(),
                                 blur);
     renderer.popRoundedClip();
-    fillRounded(renderer, rect, kPreviewRadius,
+    fillRounded(renderer, rect, chipRadius(),
                 faded(highlighted ? kButtonHighlightColor : kButtonColor, opacity));
     base::RectF plus(0, 0, kPlusSize, kPlusSize);
     plus.moveCenter(rect.center());

@@ -5,13 +5,22 @@
 #include "decoration/window_visual_style.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
+
+#include "ui/theme.h"
 
 namespace cutefish::decoration {
 
 namespace {
 
-constexpr int kRadius = 14; // Logical pixels, all four corners.
+// The window's corner, all four of it: the shared scale's window step, so a window, a
+// menu and a dialog are rounded alike and a snapshot of a window agrees with the window.
+int windowRadius()
+{
+    return int(std::lround(ui::Theme::current().windowRadius));
+}
+
 constexpr double kOutlineWidthPx = 1.0;
 
 constexpr render::Color kOutlineColor {0, 0, 0, 0.05f};
@@ -54,7 +63,7 @@ render::Color accentColor(int index)
 } // namespace
 
 WindowVisualStyle::WindowVisualStyle(bool dark, int accentIndex)
-    : radius(kRadius)
+    : radius(windowRadius())
     , outlineWidthPx(kOutlineWidthPx)
     , activeOutline(dark ? kDarkOutlineColor : kOutlineColor)
     , inactiveOutline(dark ? kDarkOutlineColor : kOutlineColor)
@@ -72,7 +81,7 @@ WindowVisualStyle::WindowVisualStyle(bool dark, int accentIndex)
 
 int WindowVisualStyle::radiusFor(const base::Size &size)
 {
-    return std::max(0, std::min({kRadius, size.width() / 2, size.height() / 2}));
+    return std::max(0, std::min({windowRadius(), size.width() / 2, size.height() / 2}));
 }
 
 } // namespace cutefish::decoration

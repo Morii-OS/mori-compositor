@@ -885,7 +885,11 @@ void DeviceUsersTile::paint(ui::Painter &painter)
     double y = inset();
     for (const Row &row : m_rows) {
         const double height = rowHeight(row, geometry().width);
-        painter.fillRoundedRect({geometry().width - inset() - 6, y + (height - 6) / 2, 6, 6}, 3, row.dot);
+        // A dot is a circle, so its radius is half of itself; that is not a corner the
+        // scale has an opinion about.
+        constexpr double kDot = 6;
+        painter.fillRoundedRect({geometry().width - inset() - kDot, y + (height - kDot) / 2, kDot, kDot}, kDot / 2,
+                                row.dot);
         y += height + spacing;
     }
 }

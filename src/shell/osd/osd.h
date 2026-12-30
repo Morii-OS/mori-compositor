@@ -92,7 +92,6 @@ public:
     static constexpr int kPadding = 16;
     static constexpr int kHeight = kTrackHeight + 2 * kPadding;
     static constexpr int kTopMargin = 6;
-    static constexpr double kRadius = 18;
     // Hung from the bar it is as wide as the Control Center's grid of
     // modules.
     static constexpr int kModuleWidth = int(4 * panel::kModuleCell + 3 * panel::kModuleGap);

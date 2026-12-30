@@ -761,7 +761,8 @@ TEST_F(ControlCenterTest, WithoutAStyleThePanelsKeepTheirCorners)
     center->openPanel(Panel::Network, bar.get(), item(293));
     frame();
     EXPECT_EQ(16, center->popupWindow(Panel::Network)->surface()->backgroundBlurRadius());
-    EXPECT_EQ(shell::status_panel::kBackgroundRadius, center->statusPanel(Panel::Network)->rowRadius());
+    EXPECT_EQ(ui::Theme::current().panelRadius - shell::status_panel::kBackgroundMargin,
+              center->statusPanel(Panel::Network)->rowRadius());
 }
 
 TEST_F(ControlCenterTest, ADetailPageTakesTheControlCentersCorner)

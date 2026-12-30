@@ -27,6 +27,7 @@
 #include "shell/screenshot/screen_recording.h"
 #include "ui/bitmap_painter.h"
 #include "ui/file_chooser.h"
+#include "ui/theme.h"
 #include "wm/window.h"
 #include "wm/window_manager.h"
 
@@ -435,7 +436,9 @@ ScreenCapture::Picked ScreenCapture::resolve(const base::Point &point) const
         if (const TaskWindow *task = m_shell->taskWindows().window(window->id())) {
             picked.kind = PickedKind::Window;
             picked.geometry = task->geometry;
-            picked.radius = task->maximized || task->fullscreen ? 0 : kWindowRadius;
+            // The window's own corner from the shared scale: the preview is of the window
+            // as the compositor draws it, so it cannot pick a number of its own.
+            picked.radius = task->maximized || task->fullscreen ? 0 : ui::Theme::current().windowRadius;
         }
         break;
     case wm::WindowRole::Dock:

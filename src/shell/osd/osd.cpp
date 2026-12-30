@@ -431,7 +431,9 @@ void Osd::applyGlass()
     render::GlassParams glass = componentGlass(ShellComponent::Osd, builtIn, dark);
     const double radius = m_hung ? std::min(componentRadius(ShellComponent::Osd, panel::moduleRadius()),
                                             size.height() / 2.0)
-                                 : componentRadius(ShellComponent::Osd, kRadius);
+                                 // The scale's panel step, like every other surface the shell
+                                 // floats over the desktop.
+                                 : componentRadius(ShellComponent::Osd, ui::Theme::current().panelRadius);
     const std::optional<PresenceStyle> &presence = shellStyle().osd.presence;
     const GlassPresence state = presence ? m_presence->state() : GlassPresence {};
     if (presence)
