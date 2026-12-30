@@ -379,8 +379,13 @@ add_subdirectory(shell)
 # The shared corner-radius scale, checked against this repository's sources. Stdlib
 # Python and a read of src/, so it costs nothing and it fails the build the moment a
 # surface starts rounding itself with a number of its own again.
+#
+# The launcher is spelled out here rather than left to CMAKE_TEST_LAUNCHER, which does not
+# prepend itself to a command naming an interpreter first - and the last test of this suite
+# counts a test not reached through the launcher as a failure, which is how this was found.
 add_test(NAME design-token-drift
-    COMMAND ${CUTEFISH_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/design-token-drift.py)
+    COMMAND ${CUTEFISH_TEST_LAUNCHER}
+        ${CUTEFISH_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/design-token-drift.py)
 
 # The last test fails when a test left a process behind or ran outside the
 # launcher; ctest runs it after every other test, also when only some are
