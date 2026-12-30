@@ -387,6 +387,25 @@ void DisplayRuntime::withdrawSecurePresentation()
         output->withdrawSecurePresentation();
 }
 
+void DisplayRuntime::reportQuietOutputsPresented()
+{
+    if (!securelyPresented)
+        return;
+    const auto outputs = backend ? backend->allOutputs() : std::vector<backend::DrmOutput *> {};
+    for (size_t index = 0; index < outputModels.size(); ++index) {
+        auto *model = outputModels.at(index);
+        const DisplayId id(model->displayId);
+        // A DRM output knows better than the power map, which only says what was asked for:
+        // an output whose CRTC never came up is quiet whatever its recorded state. With no
+        // backend - a headless session, or a test - the power map is all there is, and it says
+        // the same thing about a display that was switched off.
+        const bool quiet = index < outputs.size() ? outputs[index]->lastPresentedFrameWasSecure()
+                                                  : isPoweredOff(id);
+        if (quiet || isPoweredOff(id))
+            securelyPresented(model->displayId);
+    }
+}
+
 void DisplayRuntime::setColorTransform(const render::ColorTransform &transform)
 {
     colorTransform = transform;
@@ -1095,12 +1114,8 @@ ConfigurationResult DisplayRuntime::setPower(const std::vector<DisplayId> &displ
                     displayManager.applied()->physicalDisplays.end(),
                     [this](const auto &physical) { return isPoweredOff(physical.sessionId); }))
         scene.retireClosing();
-    if (backend && secureScanout && securelyPresented) {
-        for (size_t index = 0; index < backend->allOutputs().size(); ++index) {
-            if (backend->allOutputs()[index]->lastPresentedFrameWasSecure())
-                securelyPresented(outputModels.at(index)->displayId);
-        }
-    }
+    if (secureScanout)
+        reportQuietOutputsPresented();
 
     if (cursorRouter)
         cursorRouter->refresh();

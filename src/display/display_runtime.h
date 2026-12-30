@@ -105,6 +105,14 @@ public:
     void setSecureScanout(bool secure);
     void withdrawSecurePresentation();
 
+    // A transition is not owed a frame by an output that shows nothing. An output that is
+    // switched off, disabled or blanked cannot be holding a picture the lock has to cover, so
+    // waiting for a page flip from it waits for something that will not happen until it wakes:
+    // which is how an unlock with the lid closed stayed unfinished. Reports each of those
+    // through securelyPresented, to be asked for whenever a transition is armed and after a
+    // power change.
+    void reportQuietOutputsPresented();
+
     // For every output and the ones that appear later.
     void setColorTransform(const render::ColorTransform &transform);
 

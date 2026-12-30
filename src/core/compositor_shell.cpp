@@ -223,8 +223,13 @@ void CompositorShell::SecureScanoutPolicy::onSessionStateChanged(session::Sessio
         return;
     m_runtime->setSecureScanout(m_blocked);
     // Unlocking stays secure, so a frame the lock drew could otherwise end it.
-    if (state == session::SessionState::Locking || state == session::SessionState::Unlocking)
+    if (state == session::SessionState::Locking || state == session::SessionState::Unlocking) {
         m_runtime->withdrawSecurePresentation();
+        // The transition just began by forgetting every presentation it had, so the displays
+        // that show nothing have to be said so again: a locked lid or a switched-off monitor
+        // flips no page, and an unlock waiting for one waits until that display wakes.
+        m_runtime->reportQuietOutputsPresented();
+    }
 }
 
 CompositorShell::GpuSleepPolicy::GpuSleepPolicy(
@@ -622,6 +627,10 @@ bool CompositorShell::init()
             m_sessionController.setDisplayConfiguration(*m_displayManager.applied());
         else
             m_sessionController.setOutputs({});
+        // A display that joined a running transition already switched off owes it no frame,
+        // the same as one that was off when the transition began.
+        if (m_displayRuntime)
+            m_displayRuntime->reportQuietOutputsPresented();
     });
 
     m_inputManager.setEventSink(&m_windowManager);
