@@ -307,7 +307,7 @@ TEST_F(NotificationViewTest, TheCardsTakeTheScalesCardStep)
     ASSERT_TRUE(centre().isOpen());
     const render::BackdropItem *listCard = nullptr;
     for (const render::BackdropItem &item : centre().shellWindow()->surface()->backgroundBlurItems()) {
-        if (!item.circular && item.rect.width > 100) {
+        if (!item.circular && item.rect.width() > 100) {
             listCard = &item;
             break;
         }
