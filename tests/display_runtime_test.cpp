@@ -1348,6 +1348,11 @@ TEST_F(DisplayRuntimeTest, QuietDisplaysOweTheSecureBarrierNoFrame)
 
     ASSERT_TRUE(session.requestLock());
     ASSERT_EQ(session.state(), session::SessionState::Locking);
+    // CompositorShell::SecureScanoutPolicy does this on every Locking/Unlocking
+    // announcement (src/core/compositor_shell.cpp); the runtime is the only thing that
+    // knows a display is off and the session is the only thing that stops waiting.
+    runtime->reportQuietOutputsPresented();
+    EXPECT_EQ(session.outstandingOutputs(), (std::vector<std::string> {first.displayId}));
     session.notifyOutputPresented(first.displayId);
     ASSERT_EQ(session.state(), session::SessionState::Locked);
 

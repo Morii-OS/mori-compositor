@@ -1171,8 +1171,8 @@ TEST_F(SessionLockTest, ATransitionFinishedMidAnnouncementStillTellsEveryoneInOr
     reporter.controller = &controller;
     controller.addObserver(&reporter);
     controller.addObserver(&seen);
-    ASSERT_EQ((std::vector<session::SessionState> {SessionState::Active, SessionState::Active}),
-              seen.states);
+    // addObserver tells the newcomer where the session is now, once each.
+    ASSERT_EQ((std::vector<session::SessionState> {SessionState::Active}), seen.states);
     seen.states.clear();
 
     ASSERT_TRUE(controller.requestLock());
