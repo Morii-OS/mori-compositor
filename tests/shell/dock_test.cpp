@@ -857,20 +857,33 @@ TEST_F(DockTest, TheIconSpacingIsItsOwnNumber)
 {
     start("[Dock]\nPinned=files\nIconSize=54\n");
     shell::waitForFileThread();
-    // Migrated: the spacing a dock of 54 px icons has always used.
-    EXPECT_EQ(shell::DockMetrics::forIconSize(54).iconGap, dock->settings().iconSpacing());
-    base::Settings migrated(directory.filePath("shell.conf"));
-    EXPECT_EQ(shell::DockMetrics::forIconSize(54).iconGap, migrated.intValue("Dock/IconSpacing", -1));
+    // No key, no number of its own. The gap is still the icon size's to decide, and writing a
+    // migrated number here would be the shell choosing a spacing nobody asked for.
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
+    base::Settings untouched(directory.filePath("shell.conf"));
+    EXPECT_FALSE(untouched.contains("Dock/IconSpacing"));
+
+    // Inherited is a state the controls can be put back into, and it survives a restart.
+    dock->settings().setIconSpacing(24);
+    dock->settings().setIconSpacing(shell::DockMetrics::kInheritedIconSpacing);
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing,
+              base::Settings(directory.filePath("shell.conf")).intValue("Dock/IconSpacing", -999));
+    start("[Dock]\nPinned=files\nIconSize=54\nIconSpacing=-1\n");
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
 
     start("[Dock]\nPinned=files\nIconSize=54\nIconSpacing=999\n");
     EXPECT_EQ(shell::DockSettings::kLargestIconSpacing, dock->settings().iconSpacing());
+    // A negative number in the file is the inherited spacing, not the tightest one.
     start("[Dock]\nPinned=files\nIconSize=54\nIconSpacing=-4\n");
-    EXPECT_EQ(shell::DockSettings::kSmallestIconSpacing, dock->settings().iconSpacing());
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
 
     dock->settings().setIconSpacing(1000);
     EXPECT_EQ(shell::DockSettings::kLargestIconSpacing, dock->settings().iconSpacing());
     dock->settings().setIconSpacing(-10);
-    EXPECT_EQ(shell::DockSettings::kSmallestIconSpacing, dock->settings().iconSpacing());
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
     dock->settings().setIconSpacing(0);
     EXPECT_EQ(0, dock->settings().iconSpacing());
 

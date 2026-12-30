@@ -102,14 +102,11 @@ DockSettings::Values DockSettings::load(const std::string &path)
         settings.setValue("Dock/Style", int(Floating));
     if (!settings.contains("Dock/EdgeMargins"))
         settings.setValue("Dock/EdgeMargins", 10);
-    // The gap between icons had no key of its own: it was whatever the icon size scaled
-    // 16 units to. A file without Dock/IconSpacing is therefore given that number, so the
-    // dock an upgraded system was drawing is the dock it goes on drawing, and from then on
-    // the two settings are stored, read and written apart.
-    if (!settings.contains("Dock/IconSpacing"))
-        settings.setValue("Dock/IconSpacing",
-                          int(DockMetrics::forIconSize(
-                                  int(settings.intValue("Dock/IconSize", kBaseIconSize))).iconGap));
+    // Dock/IconSpacing gets no default written into the file. The gap between icons used to
+    // be whatever 16 units scaled to at the icon size in use, and a number written here at
+    // load time would freeze that scale: raising the icons afterwards would keep the old
+    // spacing, which is the one thing the inherited value exists to avoid. Absence is the
+    // state, and it is read as DockMetrics::kInheritedIconSpacing below.
     // The distance from the screen edge used to be a key nothing in the desktop could
     // change - Dock/EdgeMargins, held at twice the gap it drew, halved on the way to the
     // one place that used it. Its half is what is stored now, so the dock does not jump
@@ -138,9 +135,12 @@ DockSettings::Values DockSettings::load(const std::string &path)
     values.direction = Direction(settings.intValue("Dock/Direction", Bottom));
     values.visibility = Visibility(settings.intValue("Dock/Visibility", AlwaysShow));
     values.style = settings.intValue("Dock/Style", Floating) == int(Docked) ? Docked : Floating;
-    values.iconSpacing = int(std::clamp<int64_t>(
-            settings.intValue("Dock/IconSpacing", DockMetrics::kBaseIconSpacing),
-            kSmallestIconSpacing, kLargestIconSpacing));
+    // Any negative number is the inherited spacing, so a hand-edited -1 or -4 reads as
+    // "follow the icons" rather than as the tightest setting the control offers.
+    const int64_t storedSpacing = settings.intValue("Dock/IconSpacing", DockMetrics::kInheritedIconSpacing);
+    values.iconSpacing = storedSpacing < 0
+            ? int(DockMetrics::kInheritedIconSpacing)
+            : int(std::clamp<int64_t>(storedSpacing, kSmallestIconSpacing, kLargestIconSpacing));
     values.edgeSpacing = int(std::clamp<int64_t>(
             settings.intValue("Dock/EdgeSpacing", DockMetrics::kBaseEdgeSpacing),
             kSmallestEdgeSpacing, kLargestEdgeSpacing));
@@ -188,12 +188,14 @@ void DockSettings::setBackgroundSize(int backgroundSize)
     backgroundSizeChanged();
 }
 
-// Writes Dock/IconSpacing and nothing else. Clamped to the setting's own range; the
-// spacing is absolute pixels rather than a share of the icon size, which is what makes it
-// a second control instead of a restatement of the first.
+// Writes Dock/IconSpacing and nothing else. A number in the setting's range is absolute
+// pixels rather than a share of the icon size, which is what makes it a second control
+// instead of a restatement of the first; any negative number stores the inherited spacing,
+// which asks the icon size again on every relayout.
 void DockSettings::setIconSpacing(int spacing)
 {
-    spacing = int(std::clamp<int64_t>(spacing, kSmallestIconSpacing, kLargestIconSpacing));
+    spacing = spacing < 0 ? int(DockMetrics::kInheritedIconSpacing)
+                          : int(std::clamp<int64_t>(spacing, kSmallestIconSpacing, kLargestIconSpacing));
     if (m_iconSpacing == spacing)
         return;
     m_iconSpacing = spacing;
