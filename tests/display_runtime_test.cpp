@@ -1325,3 +1325,60 @@ TEST_F(DisplayRuntimeTest, MirroredSecureBarrierWaitsForEveryPhysicalDestination
     session.notifyOutputPresented(second.displayId);
     EXPECT_EQ(session.state(), session::SessionState::Locked);
 }
+
+// A display that is switched off has nothing to cover and flips no page to wait for. Making a
+// session wait for one is how an unlock with a closed lid never finished, and how the screen
+// saver's Lock reply never came back.
+TEST_F(DisplayRuntimeTest, QuietDisplaysOweTheSecureBarrierNoFrame)
+{
+    const auto secondId = manager.applied()->physicalDisplays.back().sessionId;
+    session::SecureContainer secure(scene.root()->addChild(std::make_unique<scene::Node>()));
+    session::SessionController session(&secure);
+    session.setDisplayConfiguration(*manager.applied());
+    ASSERT_EQ(secure.outputs().size(), 2u);
+    // What CompositorShell wires up: the runtime is the only thing that knows which displays are
+    // off, and the session is the only thing that stops waiting.
+    runtime->securelyPresented = [&session](const std::string &name) {
+        session.notifyOutputPresented(name);
+    };
+    runtime->setSecureScanout(true);
+    ASSERT_TRUE(runtime->setPower({secondId}, display::NativeDisplayDelegate::PowerState::Off)
+                        .succeeded);
+    ASSERT_TRUE(runtime->isPoweredOff(secondId));
+
+    ASSERT_TRUE(session.requestLock());
+    ASSERT_EQ(session.state(), session::SessionState::Locking);
+    // CompositorShell::SecureScanoutPolicy does this on every Locking/Unlocking
+    // announcement (src/core/compositor_shell.cpp); the runtime is the only thing that
+    // knows a display is off and the session is the only thing that stops waiting.
+    runtime->reportQuietOutputsPresented();
+    EXPECT_EQ(session.outstandingOutputs(), (std::vector<std::string> {first.displayId}));
+    session.notifyOutputPresented(first.displayId);
+    ASSERT_EQ(session.state(), session::SessionState::Locked);
+
+    // Arming a transition forgets every presentation it had, so the quiet display has to be
+    // said again - which is exactly what the runtime does on the way into one.
+    ASSERT_TRUE(session.requestUnlock());
+    ASSERT_EQ(session.state(), session::SessionState::Unlocking);
+    EXPECT_EQ(session.outstandingOutputs(),
+              (std::vector<std::string> {first.displayId, second.displayId}));
+    runtime->reportQuietOutputsPresented();
+    EXPECT_EQ(session.outstandingOutputs(), (std::vector<std::string> {first.displayId}));
+    EXPECT_EQ(session.state(), session::SessionState::Unlocking);
+    session.notifyOutputPresented(first.displayId);
+    EXPECT_EQ(session.state(), session::SessionState::Active);
+    EXPECT_GE(session.lastTransitionMs(), 0.0);
+
+    // Woken up, it owes a frame like any other display: the first thing it shows after coming
+    // back has to be the picture that woke it.
+    ASSERT_TRUE(session.requestLock());
+    ASSERT_EQ(session.state(), session::SessionState::Locking);
+    ASSERT_TRUE(runtime->setPower({}, display::NativeDisplayDelegate::PowerState::On).succeeded);
+    ASSERT_FALSE(runtime->isPoweredOff(secondId));
+    runtime->reportQuietOutputsPresented();
+    EXPECT_EQ(session.outstandingOutputs(),
+              (std::vector<std::string> {first.displayId, second.displayId}));
+    session.notifyOutputPresented(second.displayId);
+    session.notifyOutputPresented(first.displayId);
+    EXPECT_EQ(session.state(), session::SessionState::Locked);
+}

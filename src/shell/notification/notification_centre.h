@@ -45,7 +45,6 @@ public:
     static constexpr int kMargin = 8;
     static constexpr int kWidth = kShadowPad + kCardWidth + kMargin;
     static constexpr double kCardX = kShadowPad;
-    static constexpr double kRadius = 20;
     static constexpr double kAuraSpread = 32;
     static constexpr double kPillHeight = 28;
     static constexpr double kCardGap = 8;
@@ -54,6 +53,11 @@ public:
     static constexpr double kEmptyHeight = 72;
     static constexpr std::chrono::milliseconds kDismissFade {200};
     static constexpr std::chrono::milliseconds kRemovalDelay {650};
+
+    // A card in the centre is the same kind of thing as a card in Mori Settings and a
+    // tile in the Control Center, so it takes the scale's card step; it used to round
+    // itself 8 px wider than either.
+    static double cardRadius();
 
     class Row;
     class GroupHeader;

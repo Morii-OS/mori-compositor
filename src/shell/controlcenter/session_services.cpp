@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 #include "base/dbus.h"
@@ -28,6 +29,7 @@
 #include "shell/notification/notification_settings.h"
 #include "shell/shell.h"
 #include "shell/menubar/menu_bar.h"
+#include "shell/menubar/power_actions.h"
 #include "shell/menubar/wireless_status.h"
 
 namespace cutefish::shell {
@@ -106,8 +108,12 @@ public:
         m_subscriptions.push_back(m_menuBar.battery().changed.connect(notify));
         m_subscriptions.push_back(m_menuBar.powerProfiles().profilesChanged.connect(notify));
         m_subscriptions.push_back(m_menuBar.powerProfiles().activeProfileChanged.connect(notify));
+        m_subscriptions.push_back(m_menuBar.powerActions().capabilitiesChanged.connect(notify));
 
         m_matches.push_back(m_privacy.onSignal("cameraEnabledChanged", [this](const dbus::Message &message) {
+            // A signal from the service is proof it is there, whatever the state directory
+            // said when the shell started.
+            m_privacySwitches = true;
             bool enabled = true;
             if (message.read(enabled) && enabled != m_cameraEnabled) {
                 m_cameraEnabled = enabled;
@@ -115,6 +121,9 @@ public:
             }
         }));
         m_matches.push_back(m_privacy.onSignal("microphoneEnabledChanged", [this](const dbus::Message &message) {
+            // A signal from the service is proof it is there, whatever the state directory
+            // said when the shell started.
+            m_privacySwitches = true;
             bool enabled = true;
             if (message.read(enabled) && enabled != m_microphoneEnabled) {
                 m_microphoneEnabled = enabled;
@@ -125,12 +134,18 @@ public:
                 [] {
                     std::error_code error;
                     const std::string directory = kPrivacyState;
-                    return std::pair<bool, bool>(!std::filesystem::exists(directory + "camera-off", error),
-                                                 !std::filesystem::exists(directory + "microphone-off", error));
+                    // The directory belongs to the privacy service, which writes the switches
+                    // into it. No directory means no service, which means no switch: the two
+                    // tiles would only be pictures of ones.
+                    const bool installed = std::filesystem::is_directory(directory, error);
+                    return std::make_tuple(installed,
+                                           !std::filesystem::exists(directory + "camera-off", error),
+                                           !std::filesystem::exists(directory + "microphone-off", error));
                 },
-                [this](std::pair<bool, bool> state) {
-                    m_cameraEnabled = state.first;
-                    m_microphoneEnabled = state.second;
+                [this](std::tuple<bool, bool, bool> state) {
+                    m_privacySwitches = std::get<0>(state);
+                    m_cameraEnabled = std::get<1>(state);
+                    m_microphoneEnabled = std::get<2>(state);
                     scheduleChanged();
                 });
     }
@@ -343,6 +358,7 @@ public:
     bool cameraEnabled() const override { return m_cameraEnabled; }
     void setCameraEnabled(bool enabled) override { callPrivacy("setCameraEnabled", enabled); }
     bool microphoneEnabled() const override { return m_microphoneEnabled; }
+    bool privacySwitchesAvailable() const override { return m_privacySwitches; }
     void setMicrophoneEnabled(bool enabled) override { callPrivacy("setMicrophoneEnabled", enabled); }
 
     std::vector<DeviceUser> deviceUsers() const override
@@ -442,6 +458,7 @@ public:
     }
 
     int chargePercent() const override { return m_menuBar.battery().chargePercent(); }
+    bool batteryAvailable() const override { return m_menuBar.battery().isAvailable(); }
     bool onBattery() const override { return m_menuBar.battery().onBattery(); }
     std::string batteryStatus() const override { return m_menuBar.battery().statusString(); }
 
@@ -457,6 +474,17 @@ public:
     {
         m_shell->openSettings(arguments);
     }
+
+    // logind's answer for this session, and the session's own call. Both go through the
+    // menu bar's PowerActions, which is where the desktop's power requests live.
+    bool canLockScreen() const override { return m_menuBar.powerActions().canLockScreen(); }
+    bool canSuspend() const override { return m_menuBar.powerActions().canSuspend(); }
+    bool canRestart() const override { return m_menuBar.powerActions().canReboot(); }
+    bool canShutdown() const override { return m_menuBar.powerActions().canPowerOff(); }
+    void lockScreen() override { m_menuBar.powerActions().lockScreen(); }
+    void suspend() override { m_menuBar.powerActions().suspend(); }
+    void requestRestart() override { m_menuBar.powerActions().request(PowerActions::Reboot); }
+    void requestShutdown() override { m_menuBar.powerActions().request(PowerActions::Shutdown); }
 
 private:
     void scheduleChanged()
@@ -531,6 +559,7 @@ private:
     dbus::Proxy m_privacy;
     PendingCalls m_calls;
     base::Job m_privacyState;
+    bool m_privacySwitches = false;
     bool m_cameraEnabled = true;
     bool m_microphoneEnabled = true;
     std::vector<PendingJoin> m_pendingJoins;

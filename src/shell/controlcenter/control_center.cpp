@@ -348,6 +348,7 @@ void ControlCenter::openPanel(Panel panel, ShellWindow *bar, const base::Rect &a
         view->onEthernetDetail = [this] { showDetail(std::make_unique<EthernetPanel>(*m_services)); };
         view->onBluetoothDetail = [this] { showDetail(std::make_unique<BluetoothPanel>(*m_services)); };
         view->onSoundDetail = [this] { showDetail(std::make_unique<VolumePanel>(*m_services)); };
+        view->onBatteryDetail = [this] { showDetail(std::make_unique<BatteryPanel>(*m_services)); };
         auto pager = std::make_unique<ControlCenterPager>(std::move(view));
         open.pager = pager.get();
         pager->onSizeChanged = [this] { resizeControlCenter(); };
@@ -494,7 +495,7 @@ void ControlCenter::applyGlass(Open &open, ShellComponent component)
         applyModulesGlass(open);
         return;
     }
-    const double radius = componentRadius(component, panel::kPanelRadius);
+    const double radius = componentRadius(component, ui::Theme::current().panelRadius);
     open.glassItems.clear();
     render::GlassParams glass = componentGlass(component, panel::panelGlass(open.dark), open.dark);
     const std::optional<PresenceStyle> &presence = shellStyle().controlCenter.presence;
@@ -666,7 +667,7 @@ double ControlCenter::detailMaximumHeight() const
 double ControlCenter::rowRadius(bool detail) const
 {
     return std::max(0.0, componentRadius(detail ? ShellComponent::ControlCenter : ShellComponent::MenubarPanel,
-                                         panel::kPanelRadius)
+                                         ui::Theme::current().panelRadius)
                                  - status_panel::kBackgroundMargin);
 }
 

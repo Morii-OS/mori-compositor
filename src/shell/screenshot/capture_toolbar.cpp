@@ -36,7 +36,6 @@ using cutefish::i18n::trNoop;
 
 namespace cutefish::shell {
 
-static constexpr double kRadius = 18;
 static constexpr double kButtonWidth = 40;
 static constexpr double kButtonHeight = 36;
 static constexpr double kSpacing = 2;
@@ -224,9 +223,13 @@ void ToolbarButton::paint(ui::Painter &painter)
         plate = m_pressed ? theme.highlight.darker(1.2) : m_hovered ? theme.highlight.lighter(1.1) : theme.highlight;
         opacity = 1;
     }
-    if (opacity > 0)
-        painter.drawRoundedRect(localRect(), {kRadius, theme.smallSpacing, ui::themeCorners()},
+    // The strip's own step: a pressed button fills its cell in the toolbar, so its plate
+    // is the toolbar's corner one smallSpacing inside - the same number the strip rounds
+    // itself with.
+    if (opacity > 0) {
+        painter.drawRoundedRect(localRect(), {theme.panelRadius, theme.smallSpacing, ui::themeCorners()},
                                 plate.withAlpha(plate.a / 255.0 * opacity));
+    }
     if (!m_icon.empty()) {
         const ui::RectF rect = localRect();
         painter.drawSvg(shellDataFile(m_icon),
@@ -291,7 +294,10 @@ CaptureToolbar::~CaptureToolbar()
 
 double CaptureToolbar::radius() const
 {
-    return kRadius;
+    // The scale's panel step: the toolbar is a surface the shell floats over the
+    // desktop, the same kind of thing as the Control Center, and it used to round
+    // itself 2 px wider than that for no reason anyone could point at.
+    return ui::Theme::current().panelRadius;
 }
 
 ToolbarButton *CaptureToolbar::modeButton(int type, int source) const

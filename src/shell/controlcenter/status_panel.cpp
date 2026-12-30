@@ -45,13 +45,18 @@ double status_panel::windowScale(const ui::View *view)
     return window && window->scale() > 0 ? window->scale() : 1;
 }
 
+double status_panel::backgroundRadius()
+{
+    return panel::panelRadius() - kBackgroundMargin;
+}
+
 static double panelRowRadius(const ui::View *view)
 {
     for (const ui::View *ancestor = view; ancestor; ancestor = ancestor->parent()) {
         if (const auto *panel = dynamic_cast<const StatusPanelView *>(ancestor))
             return panel->rowRadius();
     }
-    return kBackgroundRadius;
+    return backgroundRadius();
 }
 
 static bool insideRect(const ui::RectF &rect, const ui::PointF &point)

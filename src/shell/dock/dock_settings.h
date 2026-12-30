@@ -45,6 +45,11 @@ public:
     static constexpr int kSmallestBackgroundSize = DockMetrics::kSmallestBackgroundSize;
     static constexpr int kLargestBackgroundSize = DockMetrics::kLargestBackgroundSize;
     static constexpr int kLargestMagnifiedIconSize = 128;
+    static constexpr int kSmallestIconSpacing = DockMetrics::kSmallestIconSpacing;
+    static constexpr int kLargestIconSpacing = DockMetrics::kLargestIconSpacing;
+    static constexpr int kBaseIconSpacing = DockMetrics::kBaseIconSpacing;
+    static constexpr int kSmallestEdgeSpacing = DockMetrics::kSmallestEdgeSpacing;
+    static constexpr int kLargestEdgeSpacing = DockMetrics::kLargestEdgeSpacing;
 
     explicit DockSettings(std::string path);
 
@@ -58,13 +63,22 @@ public:
     // (DockMetrics::minimumBackgroundSize) while this stays what was set.
     int backgroundSize() const { return m_backgroundSize; }
     void setBackgroundSize(int backgroundSize);
+    // The room between two icons, across the whole row. Its own number: neither the icon
+    // size nor the container moves it, and it moves neither of them. -1 until a value is
+    // stored means "the gap the icon size drew", which is what every dock looked like
+    // before this setting existed.
+    int iconSpacing() const { return m_iconSpacing; }
+    void setIconSpacing(int spacing);
+    // How far a floating dock sits from the edge of the screen, in pixels. A dock set to
+    // Docked sits flush and this is not applied; see DockWindow::edgeGap().
+    int edgeSpacing() const { return m_edgeSpacing; }
+    void setEdgeSpacing(int spacing);
     Direction direction() const { return m_direction; }
     void setDirection(Direction direction);
     Visibility visibility() const { return m_visibility; }
     void setVisibility(Visibility visibility);
     Style style() const { return m_style; }
     void setStyle(Style style);
-    int edgeMargins() const { return m_edgeMargins; }
     double glassTint() const { return m_glassTint; }
     // Clamped to 0..1; not a number is the default.
     void setGlassTint(double tint);
@@ -80,6 +94,8 @@ public:
     base::Signal<> ready;
     base::Signal<> iconSizeChanged;
     base::Signal<> backgroundSizeChanged;
+    base::Signal<> iconSpacingChanged;
+    base::Signal<> edgeSpacingChanged;
     base::Signal<> directionChanged;
     base::Signal<> visibilityChanged;
     base::Signal<> styleChanged;
@@ -94,10 +110,12 @@ private:
         // Not a size: filled in by load(), which reads the key or derives it from the
         // icon size already stored, so an existing config keeps drawing what it drew.
         int backgroundSize = kBaseBackgroundSize;
+        // Likewise: the gap the icon size draws, until a number is stored.
+        int iconSpacing = DockMetrics::kInheritedIconSpacing;
+        int edgeSpacing = DockMetrics::kBaseEdgeSpacing;
         Direction direction = Bottom;
         Visibility visibility = AlwaysShow;
         Style style = Floating;
-        int edgeMargins = 10;
         double glassTint = 0.5;
         bool minimizedArea = true;
         MinimizeEffect minimizeEffect = Scale;
@@ -111,16 +129,19 @@ private:
     bool m_ready = false;
     int m_iconSize = kBaseIconSize;
     int m_backgroundSize = kBaseBackgroundSize;
+    int m_iconSpacing = DockMetrics::kInheritedIconSpacing;
+    int m_edgeSpacing = DockMetrics::kBaseEdgeSpacing;
     Direction m_direction = Bottom;
     Visibility m_visibility = AlwaysShow;
     Style m_style = Floating;
-    int m_edgeMargins = 10;
     double m_glassTint = 0.5;
     bool m_minimizedArea = true;
     MinimizeEffect m_minimizeEffect = Scale;
     int m_magnifiedIconSize = 0;
     base::Timer m_iconSizeSave;
     base::Timer m_backgroundSizeSave;
+    base::Timer m_iconSpacingSave;
+    base::Timer m_edgeSpacingSave;
     base::Timer m_magnifiedIconSizeSave;
     base::Job m_load;
 };

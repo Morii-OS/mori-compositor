@@ -557,6 +557,15 @@ void BluetoothPanel::layoutBody(double top)
 static const char *const kProfiles[] = {"power-saver", "balanced", "performance"};
 static const char *const kProfileNames[] = {trNoop("Power save"), trNoop("Balanced"), trNoop("Performance")};
 
+std::string powerProfileName(const std::string &profile)
+{
+    for (size_t i = 0; i < std::size(kProfiles); ++i) {
+        if (profile == kProfiles[i])
+            return tr(kProfileNames[i]);
+    }
+    return {};
+}
+
 BatteryPanel::BatteryPanel(ControlCenterServices &services)
     : StatusPanelView(tr("Battery"), tr("Battery Settings"), "battery", services)
 {

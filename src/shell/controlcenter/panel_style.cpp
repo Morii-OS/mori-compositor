@@ -168,12 +168,17 @@ render::GlassParams fittedGlass(render::GlassParams glass, double side)
     return glass;
 }
 
+double panelRadius()
+{
+    return componentRadius(ShellComponent::ControlCenter, ui::Theme::current().panelRadius);
+}
+
 double moduleRadius()
 {
     // Whole pixels, as the Control Center's own.
     if (const std::optional<double> radius = shellStyle().controlCenter.moduleRadius)
         return std::round(*radius);
-    return componentRadius(ShellComponent::ControlCenter, kPanelRadius);
+    return panelRadius();
 }
 
 double mediaRadius()
@@ -338,8 +343,8 @@ ui::RectF parityPlate(const ui::RectF &slot, double glyph, double scale)
 
 double tileRadius()
 {
-    // One gap from the Control Center's corner, whatever radius the look gives it.
-    return std::max(0.0, componentRadius(ShellComponent::ControlCenter, kPanelRadius) - (kPanelRadius - kTileRadius));
+    // One inset from the Control Center's corner, whatever radius the look gives it.
+    return std::max(0.0, panelRadius() - kTileInset);
 }
 
 void paintTile(ui::Painter &painter, const ui::RectF &rect, const ui::View *view)

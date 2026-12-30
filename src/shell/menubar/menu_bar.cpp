@@ -4,8 +4,10 @@
 
 #include "shell/menubar/menu_bar.h"
 
+#include <array>
 #include <filesystem>
 #include <iterator>
+#include <utility>
 
 #include "base/locale.h"
 #include "base/logging.h"
@@ -14,6 +16,7 @@
 #include "cutefish/upower/battery_status.h"
 #include "shell/common/file_thread.h"
 #include "shell/menubar/clock_format.h"
+#include "shell/menubar/menubar_metrics.h"
 
 namespace cutefish::shell {
 
@@ -21,18 +24,53 @@ namespace dbus = base::dbus;
 
 static const base::LogCategory cfMenuBar("cutefish.shell.menubar");
 
-static const char *const kControlKeys[] = {"MenuBar/ShowWiFi", "MenuBar/ShowBattery", "MenuBar/ShowSound",
-                                           "MenuBar/ShowBluetooth"};
-static constexpr bool kControlDefaults[] = {true, true, true, false};
-static const char *const kBackgroundKey = "MenuBar/ShowBackground";
-
 namespace {
+
+// One row per control, in the order of MenuBar::Control: the name the D-Bus
+// method and Settings use, the key shell.conf remembers it under, and whether the bar
+// shows it before anyone says otherwise. The keys are the 1.2 spellings, kept on
+// purpose - a user who turned the battery off three releases ago is not asked again.
+struct ControlInfo
+{
+    const char *name;
+    const char *key;
+    bool fallback;
+};
+
+constexpr std::array<ControlInfo, std::size_t(MenuBar::kControlCount)> kControls {{
+        {"network", "MenuBar/ShowWiFi", true},
+        {"sound", "MenuBar/ShowSound", true},
+        {"battery", "MenuBar/ShowBattery", true},
+        {"bluetooth", "MenuBar/ShowBluetooth", false},
+        {"clock", "MenuBar/ShowClock", true},
+        {"notifications", "MenuBar/ShowNotifications", true},
+        {"status", "MenuBar/ShowStatus", true},
+        {"network-speed", "MenuBar/ShowNetworkSpeed", false},
+        {"brightness", "MenuBar/ShowBrightness", false},
+        {"theme", "MenuBar/ShowTheme", false},
+}};
+static_assert(std::size(kControls) == std::size_t(MenuBar::Control::Theme) + 1,
+              "kControls must hold one row for every control");
+
+// Names 1.2 and 1.3 sent for controls this release renamed. An older Settings
+// still turns the right thing off.
+constexpr std::pair<const char *, const char *> kControlAliases[] {{"wifi", "network"}};
+
+const char *const kBackgroundKey = "MenuBar/ShowBackground";
+const char *const kRadiusKey = "MenuBar/CornerRadius";
 
 struct LoadedSettings
 {
-    std::array<bool, std::size(kControlDefaults)> shown {};
+    std::array<bool, MenuBar::kControlCount> shown {};
     bool background = false;
+    int cornerRadius = 0;
+    bool hasCornerRadius = false;
 };
+
+const ControlInfo &controlInfo(MenuBar::Control control)
+{
+    return kControls[std::size_t(control)];
+}
 
 } // namespace
 
@@ -40,6 +78,8 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                  std::string settingsPath)
     : m_bus(sessionBus)
     , m_settingsPath(std::move(settingsPath))
+    , m_appearance(sessionBus, "org.cutefish.Services", "/org/cutefish/Services/Appearance",
+                   "org.cutefish.Services.Appearance")
     , m_watcher(sessionBus)
     , m_tray(m_watcher, sessionBus, tasks)
     , m_registrar(sessionBus)
@@ -49,8 +89,10 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                                           m_settingsPath))
     , m_brightness(sessionBus)
     , m_powerProfiles(std::make_unique<powerprofiles::PowerProfiles>(systemBus))
-    , m_powerActions(sessionBus)
+    , m_powerActions(sessionBus, systemBus)
 {
+    for (int i = 0; i < kControlCount; ++i)
+        m_controlShown[i] = controlInfo(Control(i)).fallback;
     m_battery->followService(sessionBus, [sessionBus, systemBus] {
         return std::make_shared<upower::BatteryStatus>(sessionBus, systemBus);
     });
@@ -65,14 +107,21 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
         m_languageChanged = m_bus->subscribe(rule, [this](const dbus::Message &) { reloadLanguage(); });
     }
     reloadLanguage();
+    followAppearance();
 
     m_controlsLoad = runOnFileThread(
             [path = m_settingsPath] {
                 const base::Settings settings(path);
                 LoadedSettings loaded;
                 for (int i = 0; i < kControlCount; ++i)
-                    loaded.shown[i] = settings.boolValue(kControlKeys[i], kControlDefaults[i]);
-                loaded.background = settings.boolValue(kBackgroundKey, false);
+                    loaded.shown[i] = settings.boolValue(controlInfo(Control(i)).key,
+                                                          controlInfo(Control(i)).fallback);
+                loaded.background = settings.boolValue(kBackgroundKey, MenuBarMetrics::kDefaultBackgroundShown);
+                if (settings.contains(kRadiusKey)) {
+                    loaded.cornerRadius = MenuBarMetrics::clampCornerRadius(
+                            int(settings.intValue(kRadiusKey, MenuBarMetrics::kMinCornerRadius)));
+                    loaded.hasCornerRadius = true;
+                }
                 return loaded;
             },
             [this](LoadedSettings loaded) {
@@ -88,6 +137,11 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                 if (!m_backgroundSet && loaded.background != m_backgroundShown) {
                     m_backgroundShown = loaded.background;
                     backgroundChanged();
+                }
+                if (!m_cornerRadiusSet && loaded.hasCornerRadius) {
+                    m_cornerRadius = loaded.cornerRadius;
+                    m_cornerRadiusSet = true;
+                    radiusChanged();
                 }
             });
 }
@@ -115,6 +169,10 @@ bool MenuBar::registerServices()
                 dbus::ArgumentNames{{"control", "shown"}, {}});
         object->addMethod("setBackgroundShown", [this](bool shown) { setBackgroundShown(shown); },
                           dbus::ArgumentNames{{"shown"}, {}});
+        object->addMethod("setCornerRadius", [this](int radius) { setCornerRadius(radius); },
+                          dbus::ArgumentNames{{"cornerRadius"}, {}});
+        object->addMethod("setDarkMode", [this](bool dark) { setDarkMode(dark); },
+                          dbus::ArgumentNames{{"darkMode"}, {}});
         object->addMethod("mediaPlayPause", [this] {
             if (auto *player = m_mpris.current())
                 player->playPause();
@@ -162,7 +220,7 @@ void MenuBar::setControlShown(Control control, bool shown)
     if (shown == m_controlShown[index])
         return;
     m_controlShown[index] = shown;
-    writeSettings(m_settingsPath, [key = kControlKeys[index], shown](base::Settings &settings) {
+    writeSettings(m_settingsPath, [key = controlInfo(control).key, shown](base::Settings &settings) {
         settings.setValue(key, shown);
     });
     controlsChanged();
@@ -178,17 +236,85 @@ void MenuBar::setBackgroundShown(bool shown)
     backgroundChanged();
 }
 
+void MenuBar::setCornerRadius(int radius)
+{
+    const int fitted = MenuBarMetrics::clampCornerRadius(radius);
+    m_cornerRadiusSet = true;
+    if (fitted == m_cornerRadius)
+        return;
+    m_cornerRadius = fitted;
+    writeSettings(m_settingsPath, [fitted](base::Settings &settings) { settings.setValue(kRadiusKey, fitted); });
+    radiusChanged();
+}
+
+void MenuBar::setDarkMode(bool dark)
+{
+    // The service is the one that writes the setting and tells everyone else; the
+    // bar's own state follows from its signal, so an item cannot end up showing an
+    // appearance the desktop did not agree to.
+    m_appearance.send("setDarkMode", dark);
+}
+
+void MenuBar::setDarkModeReportedForTesting(bool dark)
+{
+    if (dark == m_darkMode)
+        return;
+    m_darkMode = dark;
+    darkModeChanged();
+}
+
+void MenuBar::followAppearance()
+{
+    if (m_appearance.isValid()) {
+        m_darkModeChanged = m_appearance.onSignal("darkModeChanged", [this](const dbus::Message &message) {
+            bool dark = false;
+            message.read(dark);
+            if (dark == m_darkMode)
+                return;
+            m_darkMode = dark;
+            darkModeChanged();
+        });
+    }
+    const std::string services = (std::filesystem::path(m_settingsPath).parent_path() / "services.conf").string();
+    // The current appearance is the service's, not the bar's, so a session that
+    // starts with the schedule already on dark shows the item the right way round
+    // from the first frame rather than after the first click.
+    m_appearanceLoad = runOnFileThread(
+            [services] { return base::Settings(services).boolValue("Appearance/DarkMode", false); },
+            [this](bool dark) {
+                if (dark == m_darkMode)
+                    return;
+                m_darkMode = dark;
+                darkModeChanged();
+            });
+}
+
 std::optional<MenuBar::Control> MenuBar::controlFromName(const std::string &name)
 {
-    if (name == "wifi")
-        return Control::WiFi;
-    if (name == "battery")
-        return Control::Battery;
-    if (name == "sound")
-        return Control::Sound;
-    if (name == "bluetooth")
-        return Control::Bluetooth;
+    for (const auto &alias : kControlAliases) {
+        if (name == alias.first)
+            return controlFromName(alias.second);
+    }
+    for (const ControlInfo &control : kControls) {
+        if (name == control.name)
+            return Control(std::distance(&kControls[0], &control));
+    }
     return std::nullopt;
+}
+
+const char *MenuBar::controlName(Control control)
+{
+    return controlInfo(control).name;
+}
+
+const char *MenuBar::controlKey(Control control)
+{
+    return controlInfo(control).key;
+}
+
+bool MenuBar::controlShownByDefault(Control control)
+{
+    return controlInfo(control).fallback;
 }
 
 namespace {

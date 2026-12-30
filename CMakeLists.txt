@@ -20,13 +20,21 @@ include(CTest)
 # Each test runs apart from the running desktop (tests/isolate.py): its own
 # session bus, runtime directory and home, with the account's home out of
 # reach.
+#
+# The list is kept in a variable of its own as well as in CMAKE_TEST_LAUNCHER, because
+# CMAKE_TEST_LAUNCHER only reaches tests whose command CMake treats as a program - a test
+# naming an interpreter first is left alone, and the isolation-check test at the end of
+# the suite is right to call that running outside the launcher. A test that is not a
+# compiled binary therefore says so and prepends this, so there is one launcher
+# definition either way.
 if(BUILD_TESTING)
     find_program(CUTEFISH_PYTHON python3 REQUIRED)
     find_program(CUTEFISH_DBUS_RUN_SESSION dbus-run-session REQUIRED)
     set(CUTEFISH_TEST_RECORD ${CMAKE_BINARY_DIR}/Testing/isolation)
-    set(CMAKE_TEST_LAUNCHER ${CUTEFISH_PYTHON} ${PROJECT_SOURCE_DIR}/tests/isolate.py
+    set(CUTEFISH_TEST_LAUNCHER ${CUTEFISH_PYTHON} ${PROJECT_SOURCE_DIR}/tests/isolate.py
         --keep ${PROJECT_SOURCE_DIR} --keep ${CMAKE_BINARY_DIR}
         --record ${CUTEFISH_TEST_RECORD}/writes.log -- ${CUTEFISH_DBUS_RUN_SESSION} --)
+    set(CMAKE_TEST_LAUNCHER ${CUTEFISH_TEST_LAUNCHER})
 endif()
 
 find_package(PkgConfig REQUIRED)

@@ -524,8 +524,12 @@ void AuthUi::judgeBackdrop()
     const bool strip = picture != nullptr;
     const ui::Bitmap image = strip ? picture->barStrip() : secure->wallpaperImage(m_panelOutput);
     if (image.isNull()) {
-        if (!m_judged)
-            m_status->setLightContents(ui::Theme::current().darkMode);
+        if (!m_judged) {
+            const bool fallback = ui::Theme::current().darkMode;
+            m_status->setLightContents(fallback);
+            if (m_screen)
+                m_screen->setLightContents(fallback);
+        }
         return;
     }
     if (m_panelOutput == m_judgedOutput && image.constBits() == m_judgedPixels)
@@ -546,6 +550,11 @@ void AuthUi::judgeBackdrop()
             [this](shell::BarBackdrop::Style style) {
                 m_judged = true;
                 m_status->setLightContents(style.useLightForeground);
+                // The Bloom is the one thing on the screen drawn directly onto the
+                // wallpaper rather than onto a plate of its own, so it is judged the
+                // same way the strip is rather than being pinned to white ink.
+                if (m_screen)
+                    m_screen->setLightContents(style.useLightForeground);
             });
 }
 

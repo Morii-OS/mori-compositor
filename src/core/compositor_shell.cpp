@@ -223,8 +223,13 @@ void CompositorShell::SecureScanoutPolicy::onSessionStateChanged(session::Sessio
         return;
     m_runtime->setSecureScanout(m_blocked);
     // Unlocking stays secure, so a frame the lock drew could otherwise end it.
-    if (state == session::SessionState::Locking || state == session::SessionState::Unlocking)
+    if (state == session::SessionState::Locking || state == session::SessionState::Unlocking) {
         m_runtime->withdrawSecurePresentation();
+        // The transition just began by forgetting every presentation it had, so the displays
+        // that show nothing have to be said so again: a locked lid or a switched-off monitor
+        // flips no page, and an unlock waiting for one waits until that display wakes.
+        m_runtime->reportQuietOutputsPresented();
+    }
 }
 
 CompositorShell::GpuSleepPolicy::GpuSleepPolicy(
@@ -622,6 +627,10 @@ bool CompositorShell::init()
             m_sessionController.setDisplayConfiguration(*m_displayManager.applied());
         else
             m_sessionController.setOutputs({});
+        // A display that joined a running transition already switched off owes it no frame,
+        // the same as one that was off when the transition began.
+        if (m_displayRuntime)
+            m_displayRuntime->reportQuietOutputsPresented();
     });
 
     m_inputManager.setEventSink(&m_windowManager);
@@ -879,6 +888,21 @@ void CompositorShell::initShell()
                 usage->applicationsChanged.connect([controlCenter] { controlCenter->deviceUsersChanged(); }));
     }
     bar->addPanels(notifications);
+    // The bell carries the number the notification centre lists. The bar knows nothing
+    // about notifications of its own, so the count is pushed in from here, where both
+    // the history and the bar live: the history is read from disk on a job, which is
+    // why `loaded` is one of the things that says the number out loud.
+    shell::NotificationHistory &history = notifications->notifications().history();
+    const auto refresh = [bar, notifications] {
+        bar->setNotificationCount(notifications->notifications().history().count());
+    };
+    refresh();
+    m_shellSubscriptions.push_back(history.loaded.connect(refresh));
+    // The row signals carry indices, which are not the number the bell shows, so each
+    // of them only says to ask the history again.
+    m_shellSubscriptions.push_back(history.rowsInserted.connect([refresh](int, int) { refresh(); }));
+    m_shellSubscriptions.push_back(history.rowsRemoved.connect([refresh](int, int) { refresh(); }));
+    m_shellSubscriptions.push_back(history.modelReset.connect(refresh));
     if (!m_options.noDrm) {
         osd->registerService();
         dockService->registerService();

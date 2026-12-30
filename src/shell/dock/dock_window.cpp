@@ -336,6 +336,17 @@ DockWindow::DockWindow(Shell *shell, std::unique_ptr<Dock> dock)
         resize(false);
         m_strutSettle.start();
     }));
+    // Spacing between icons changes how long the row is, and the gap from the edge changes
+    // where the window sits: both are the same story as the two sizes above, each with its
+    // own trigger rather than one control reaching into another.
+    m_subscriptions.push_back(settings.iconSpacingChanged.connect([this] {
+        resize(false);
+        m_strutSettle.start();
+    }));
+    m_subscriptions.push_back(settings.edgeSpacingChanged.connect([this] {
+        resize(false);
+        m_strutSettle.start();
+    }));
     m_subscriptions.push_back(settings.directionChanged.connect([this] {
         hideTooltip();
         resize(false);
@@ -475,7 +486,8 @@ int DockWindow::windowThickness() const
     const DockSettings &settings = m_dock->settings();
     if (!settings.magnification())
         return restWindowThickness();
-    const DockMetrics metrics = DockMetrics::forSizes(windowIconSize(), settings.backgroundSize());
+    const DockMetrics metrics = DockMetrics::forSizes(windowIconSize(), settings.backgroundSize(),
+                                                      settings.iconSpacing());
     const int magnified = metrics.dotAreaSize()
             + std::max(metrics.iconSize, DockSettings::kLargestMagnifiedIconSize)
             + std::max(metrics.outerPadding, metrics.bounceHeight());
@@ -484,7 +496,8 @@ int DockWindow::windowThickness() const
 
 int DockWindow::restWindowThickness() const
 {
-    const DockMetrics metrics = DockMetrics::forSizes(windowIconSize(), m_dock->settings().backgroundSize());
+    const DockMetrics metrics = DockMetrics::forSizes(windowIconSize(), m_dock->settings().backgroundSize(),
+                                                      m_dock->settings().iconSpacing());
     return metrics.thickness() + metrics.bounceRoom();
 }
 
@@ -510,9 +523,12 @@ int DockWindow::windowAcross(int thickness) const
     return (thickness + edgeGap() + step - 1) / step * step;
 }
 
+// The gap a floating dock keeps from the edge of the screen. Docked means flush, which is
+// the whole content of that style, so the setting is not applied there; the number a
+// person chose is still what the file holds and what Floating draws.
 int DockWindow::edgeGap() const
 {
-    return m_dock->settings().style() == DockSettings::Docked ? 0 : m_dock->settings().edgeMargins() / 2;
+    return m_dock->settings().style() == DockSettings::Docked ? 0 : m_dock->settings().edgeSpacing();
 }
 
 render::GlassParams DockWindow::glass() const

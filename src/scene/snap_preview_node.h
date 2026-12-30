@@ -17,7 +17,8 @@ class SnapPreviewNode : public Node
 {
 public:
     static constexpr int kInset = 8;
-    static constexpr double kRadius = 12;
+    // Its corner is the window's own, taken from the Theme where it is painted: a
+    // preview of a window has to agree with the window it previews.
     static constexpr int kSizeDurationMs = 150;
     static constexpr int kOpacityDurationMs = 50;
 

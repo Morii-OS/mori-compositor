@@ -35,6 +35,22 @@ SessionController::SessionController(SecureContainer *secure, Delegate *delegate
     , m_delegate(delegate)
     , m_state(initial)
 {
+    m_stallWatch.setSingleShot(true);
+    m_stallWatch.onTimeout = [this] {
+        if (m_state != SessionState::Locking && m_state != SessionState::Unlocking)
+            return;
+        m_stalledOn = outstandingOutputs();
+        if (m_stalledOn.empty())
+            return;
+        m_stalled = true;
+        const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - *m_transitionStarted).count();
+        std::string names;
+        for (const std::string &name : m_stalledOn)
+            names += names.empty() ? name : " " + name;
+        CF_WARNING(cfCompositor) << "Session is still" << toString(m_state) << "after" << int(waited)
+                                 << "ms, waiting on outputs that have presented nothing:" << names;
+    };
     if (m_secure) {
         m_secure->setBlocked(isSessionBlocked(initial));
         m_secure->setCovered(isSessionBlocked(initial), false);
@@ -68,11 +84,71 @@ void SessionController::setState(SessionState state)
         else
             m_delegate->onSessionUnblocked();
     }
-    CF_INFO(cfCompositor) << "Session state" << toString(state);
+    // Both transitions end on a presented frame, so the time between the two states is exactly
+    // the wait between asking for a lock or an unlock and being able to use the session. It is
+    // written down because the only way to know whether it has been fixed is to have measured
+    // it before, on the machine it is slow on.
+    bool measured = false;
+    if (state == SessionState::Locking || state == SessionState::Unlocking)
+        beginTransition();
+    else
+        measured = endTransition(state);
+    if (measured)
+        CF_INFO(cfCompositor) << "Session state" << toString(state) << "after"
+                              << int(m_lastTransitionMs + 0.5) << "ms";
+    else
+        CF_INFO(cfCompositor) << "Session state" << toString(state);
 
     const auto observers = m_observers;
+    m_notifying = true;
     for (SessionObserver *observer : observers)
         observer->onSessionStateChanged(state);
+    m_notifying = false;
+    // A transition completed by the notification above - an output that shows nothing, reported
+    // by whoever watches the displays - is finished once everyone has been told where the session
+    // was put, rather than handed them a state it has already left.
+    if (m_finishPending) {
+        m_finishPending = false;
+        finishTransition();
+    }
+}
+
+void SessionController::beginTransition()
+{
+    m_transitionStarted = std::chrono::steady_clock::now();
+    m_stalled = false;
+    m_stalledOn.clear();
+    m_stallWatch.start(kStallWarning);
+}
+
+// True when this ended a measured transition.
+bool SessionController::endTransition(SessionState state)
+{
+    m_stallWatch.stop();
+    m_stalled = false;
+    m_stalledOn.clear();
+    const bool counted = m_transitionStarted
+            && (state == SessionState::Locked || state == SessionState::Active);
+    if (!counted) {
+        m_transitionStarted.reset();
+        return false;
+    }
+    m_lastTransitionMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - *m_transitionStarted).count();
+    m_transitionStarted.reset();
+    return true;
+}
+
+std::vector<std::string> SessionController::outstandingOutputs() const
+{
+    std::vector<std::string> owed;
+    if (!m_secure || (m_state != SessionState::Locking && m_state != SessionState::Unlocking))
+        return owed;
+    for (const SecureOutput &output : m_secure->outputs()) {
+        if (!m_presentedOutputs.contains(output.name))
+            owed.push_back(output.name);
+    }
+    return owed;
 }
 
 void SessionController::setSleeping(bool sleeping)
@@ -148,6 +224,12 @@ bool SessionController::everyOutputPresented() const
 
 void SessionController::finishTransition()
 {
+    // Asked for while a state change is still being announced: say so, and let setState() run
+    // it when the announcement is done.
+    if (m_notifying) {
+        m_finishPending = true;
+        return;
+    }
     if (!everyOutputPresented())
         return;
     if (m_state == SessionState::Locking)

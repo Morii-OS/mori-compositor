@@ -112,6 +112,8 @@ public:
 
     ui::EmbeddedWindow *statusWindow() const { return m_statusWindow.get(); }
     AuthStatus *status() const { return m_status; }
+    // The screen's own view, null between clear() and the next refresh().
+    AuthScreen *screen() const { return m_screen; }
     ui::Bitmap renderStatusImage();
     render::Texture *statusTexture(render::Renderer &renderer);
     void releaseStatusRenderResources();

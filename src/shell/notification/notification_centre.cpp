@@ -60,6 +60,11 @@ static base::RectF viewWindowRect(const ui::View *view)
     return base::RectF(origin.x, origin.y, local.width, local.height);
 }
 
+double NotificationCentre::cardRadius()
+{
+    return ui::Theme::current().bigRadius;
+}
+
 class NotificationCentre::EmptyCard : public ui::View
 {
 public:
@@ -90,7 +95,7 @@ protected:
 
     void paint(ui::Painter &painter) override
     {
-        paintFloatingGlassChrome(painter, localRect(), kRadius, ui::themeCorners(), 1.0);
+        paintFloatingGlassChrome(painter, localRect(), cardRadius(), ui::themeCorners(), 1.0);
     }
 
 private:
@@ -394,7 +399,7 @@ void NotificationCentre::syncBackdrop()
     if (m_liveCount == 0 && m_empty && m_empty->isVisible()) {
         const base::RectF rect = viewWindowRect(m_empty);
         if (!rect.isEmpty())
-            items.push_back({rect, kRadius, 1.0f, false, {}});
+            items.push_back({rect, cardRadius(), 1.0f, false, {}});
     } else {
         // The renderer gives an aura to the first items only; the title and
         // Clear pills always show.

@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 #include <algorithm>
+#include <optional>
+#include <string>
 #include <tuple>
 
 #include <gtest/gtest.h>
@@ -22,6 +24,8 @@
 #include "shell/menubar/gtk_menu.h"
 #include "shell/menubar/mpris.h"
 #include "shell/menubar/menu_bar.h"
+#include "shell/menubar/menubar_metrics.h"
+#include "shell/menubar/network_speed.h"
 #include "shell/menubar/status_notifier_watcher.h"
 #include "shell/menubar/system_tray_model.h"
 #include "shell/menubar/vpn_notifier.h"
@@ -826,16 +830,18 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
     settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setControlShown",
                   std::string("battery"), false);
     EXPECT_FALSE(menuBar.isControlShown(shell::MenuBar::Control::Battery));
-    EXPECT_TRUE(menuBar.isControlShown(shell::MenuBar::Control::WiFi));
+    EXPECT_TRUE(menuBar.isControlShown(shell::MenuBar::Control::Network));
     EXPECT_FALSE(menuBar.isControlShown(shell::MenuBar::Control::Bluetooth));
     settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setControlShown",
                   std::string("bluetooth"), true);
     EXPECT_TRUE(menuBar.isControlShown(shell::MenuBar::Control::Bluetooth));
-    EXPECT_FALSE(menuBar.isBackgroundShown());
+    // 1.4's unset default is a bar that shows its band, so the D-Bus call that
+    // matters here is the one that takes it away - and it must say so once.
+    EXPECT_TRUE(menuBar.isBackgroundShown());
     int backgroundChanges = 0;
     auto backgroundChanged = menuBar.backgroundChanged.connect([&] { ++backgroundChanges; });
-    settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setBackgroundShown", true);
-    EXPECT_TRUE(menuBar.isBackgroundShown());
+    settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setBackgroundShown", false);
+    EXPECT_FALSE(menuBar.isBackgroundShown());
     EXPECT_EQ(backgroundChanges, 1);
 
     bool requested = false;
@@ -853,19 +859,119 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
     EXPECT_FALSE(saved.boolValue("MenuBar/ShowBattery", true));
     EXPECT_FALSE(saved.contains("MenuBar/ShowWiFi"));
     EXPECT_TRUE(saved.boolValue("MenuBar/ShowBluetooth", false));
-    EXPECT_TRUE(saved.boolValue("MenuBar/ShowBackground", false));
+    EXPECT_FALSE(saved.boolValue("MenuBar/ShowBackground", true));
 
     const std::string xml = settings.introspect("org.cutefish.MenuBar", "/MenuBar");
     EXPECT_NE(xml.find("name=\"batteryPercentage\""), std::string::npos);
 }
 
-TEST(MenuBarTest, ReadsTheBackgroundFromItsFile)
+// The set of indicators Settings ▸ Menu ▸ Menu Bar Items offers, and what each one
+// answers to. A control with no name cannot be turned off and a control with no key
+// cannot stay off across a session, so the table is what the release ships: a row
+// missing here is a row missing from the desktop.
+TEST(MenuBarTest, EveryMenuItemHasANameAKeyAndAPlaceInTheBar)
+{
+    using Control = shell::MenuBar::Control;
+    struct Expected
+    {
+        Control control;
+        const char *name;
+        const char *key;
+        bool shown;
+    };
+    const Expected expected[] {
+            {Control::Network, "network", "MenuBar/ShowWiFi", true},
+            {Control::Sound, "sound", "MenuBar/ShowSound", true},
+            {Control::Battery, "battery", "MenuBar/ShowBattery", true},
+            {Control::Bluetooth, "bluetooth", "MenuBar/ShowBluetooth", false},
+            {Control::Clock, "clock", "MenuBar/ShowClock", true},
+            {Control::Notifications, "notifications", "MenuBar/ShowNotifications", true},
+            {Control::Status, "status", "MenuBar/ShowStatus", true},
+            {Control::NetworkSpeed, "network-speed", "MenuBar/ShowNetworkSpeed", false},
+            {Control::Brightness, "brightness", "MenuBar/ShowBrightness", false},
+            {Control::Theme, "theme", "MenuBar/ShowTheme", false},
+    };
+    ASSERT_EQ(std::size(expected), std::size_t(shell::MenuBar::kControlCount));
+    for (const auto &row : expected) {
+        EXPECT_EQ(std::string(row.name), shell::MenuBar::controlName(row.control)) << row.name;
+        EXPECT_EQ(std::string(row.key), shell::MenuBar::controlKey(row.control)) << row.name;
+        EXPECT_EQ(row.shown, shell::MenuBar::controlShownByDefault(row.control)) << row.name;
+        EXPECT_EQ(row.control, shell::MenuBar::controlFromName(row.name).value_or(Control::Network)) << row.name;
+    }
+    // 1.2 and 1.3 called the network menu "wifi"; an older Settings still reaches it.
+    EXPECT_EQ(Control::Network, shell::MenuBar::controlFromName("wifi").value_or(Control::Sound));
+    EXPECT_EQ(std::nullopt, shell::MenuBar::controlFromName("nonsense"));
+}
+
+// The corner radius is a whole number of logical pixels, kept in the bar's own file,
+// and a file that says otherwise is pulled back into the slider's range rather than
+// drawn as it was written.
+TEST(MenuBarTest, TheCornerRadiusIsKeptAndClamped)
 {
     test::TemporaryDirectory directory;
+    shell::MenuBar menuBar(sessionBus(), nullptr, nullptr, directory.filePath("shell.conf"));
+    EXPECT_FALSE(menuBar.hasCornerRadius());
+
+    int changes = 0;
+    auto radiusChanged = menuBar.radiusChanged.connect([&] { ++changes; });
+    menuBar.setCornerRadius(14);
+    EXPECT_TRUE(menuBar.hasCornerRadius());
+    EXPECT_EQ(14, menuBar.cornerRadius());
+    EXPECT_EQ(1, changes);
+    // The same number again is not a change the bar has to answer.
+    menuBar.setCornerRadius(14);
+    EXPECT_EQ(1, changes);
+    // Past the slider is the end of the slider.
+    menuBar.setCornerRadius(200);
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxCornerRadius), menuBar.cornerRadius());
+    menuBar.setCornerRadius(-9);
+    EXPECT_EQ(0, menuBar.cornerRadius());
+    EXPECT_EQ(3, changes);
+
+    shell::waitForFileThread();
+    base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_EQ(0, saved.intValue("MenuBar/CornerRadius", -1));
+
+    directory.write("shell.conf", "[MenuBar]\nCornerRadius=9999\n");
+    shell::MenuBar reloaded(sessionBus(), nullptr, nullptr, directory.filePath("shell.conf"));
+    ASSERT_TRUE(test::runUntil([&] { return reloaded.hasCornerRadius(); }));
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxCornerRadius), reloaded.cornerRadius());
+}
+
+TEST(MenuBarTest, ReadsTheBackgroundFromItsFile)
+{
+    // A stated choice beats the default in both directions: the file that says off gets
+    // the row of plates 1.2 and 1.3 shipped, and the file that says on gets the band.
+    test::TemporaryDirectory directory;
+    directory.write("shell.conf", "[MenuBar]\nShowBackground=false\n");
+    shell::MenuBar off(sessionBus(), dbus::Connection::system(core::mainLoop()), nullptr,
+                       directory.filePath("shell.conf"));
+    // The file is read on the file thread, so the bar's own first answer is still the
+    // release's default - the band. What the test is about is that the stated choice beats
+    // it as soon as it is read, and that it beats it in both directions.
+    EXPECT_TRUE(off.isBackgroundShown());
+    EXPECT_TRUE(test::runUntil([&] { return !off.isBackgroundShown(); }));
+
     directory.write("shell.conf", "[MenuBar]\nShowBackground=true\n");
+    shell::MenuBar on(sessionBus(), dbus::Connection::system(core::mainLoop()), nullptr,
+                      directory.filePath("shell.conf"));
+    EXPECT_TRUE(test::runUntil([&] { return on.isBackgroundShown(); }));
+}
+
+TEST(MenuBarTest, AnUnconfiguredBarShowsItsGlassBand)
+{
+    // 1.2 and 1.3 drew the row of cells straight onto the wallpaper because there was no
+    // bar to draw behind them. 1.4's bar is a strip of glass, and the toggle still says
+    // otherwise for anyone who wrote it - but the release's own look is what a file that
+    // never mentioned it gets.
+    test::TemporaryDirectory directory;
+    directory.write("shell.conf", "");
     shell::MenuBar menuBar(sessionBus(), dbus::Connection::system(core::mainLoop()), nullptr,
                            directory.filePath("shell.conf"));
-    EXPECT_TRUE(test::runUntil([&] { return menuBar.isBackgroundShown(); }));
+    EXPECT_TRUE(menuBar.isBackgroundShown());
+    // No number was chosen, so the model says so rather than claiming a zero: it is the
+    // bar's view that then keeps the theme's 8, and its own test says that.
+    EXPECT_FALSE(menuBar.hasCornerRadius());
 }
 
 TEST(VpnNotifierTest, TellsAFailedVpnAndOpensItsPage)
@@ -923,4 +1029,125 @@ TEST(MenuBarTest, PlaybackShortcutsControlCurrentPlayerAndNoPlayerIsHarmless)
         caller.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", method);
     ASSERT_TRUE(test::runUntil([&] { return music.calls.size() == 5; }));
     EXPECT_EQ((std::vector<std::string>{"PlayPause", "Pause", "Previous", "Next", "Stop"}), music.calls);
+}
+
+TEST(NetworkSpeedTest, TheDefaultRouteIsTheOneTheKernelWouldUse)
+{
+    // The header names the columns instead of filling them; a link-local and a loopback
+    // route both have a zero destination in the second column only by coincidence of
+    // the mask, and neither is a default.
+    const std::string routes =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+            "wlan0\t0000FEA9\t00000000\t0001\t0\t0\t300\tFFFFFF00\t0\t0\t0\n"
+            "lo\t00000000\t00000000\t0008\t0\t0\t0\t00000000\t0\t0\t0\n";
+    EXPECT_EQ("", shell::NetworkSpeed::defaultInterface(routes));
+
+    // Two defaults: the lower metric wins, which is what the kernel's own choice is.
+    const std::string two = routes +
+            "wlan0\t00000000\t010116AC\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+            "eth0\t00000000\t016E1FAC\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
+    EXPECT_EQ("eth0", shell::NetworkSpeed::defaultInterface(two));
+
+    // A default route that is not up is not a route.
+    const std::string down = routes + "eth0\t00000000\t016E1FAC\t0002\t0\t0\t100\t00000000\t0\t0\t0\n";
+    EXPECT_EQ("", shell::NetworkSpeed::defaultInterface(down));
+}
+
+TEST(NetworkSpeedTest, TheCountersAreTheOnesForTheNamedInterface)
+{
+    const std::string dev =
+            "Inter-|   Receive                                                |  Transmit\n"
+            " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
+            "    lo: 1111111   22222    0    0    0     0          0         0  1111111   22222    0    0    0     0       0          0\n"
+            "wlan0: 33333333  44444    0    0    0     0          0         0   5555555   66666    0    0    0     0       0          0\n";
+    unsigned long long received = 0, sent = 0;
+    // The name is padded out to a fixed width, so it is the word before the colon.
+    ASSERT_TRUE(shell::NetworkSpeed::counters(dev, "wlan0", received, sent));
+    EXPECT_EQ(33333333ull, received);
+    EXPECT_EQ(5555555ull, sent);
+    ASSERT_TRUE(shell::NetworkSpeed::counters(dev, "lo", received, sent));
+    EXPECT_EQ(1111111ull, received);
+    // A card that is not in the file has no counters, which is not the same as zero.
+    EXPECT_FALSE(shell::NetworkSpeed::counters(dev, "docker7", received, sent));
+}
+
+TEST(NetworkSpeedTest, TheRatesAreSaidInUnitsTheRowCanHold)
+{
+    using shell::NetworkSpeed;
+    EXPECT_EQ("0 B/s", NetworkSpeed::format(0));
+    // Nothing is invented below a byte, and a byte is not rounded up to a kilobyte.
+    EXPECT_EQ("512 B/s", NetworkSpeed::format(512));
+    EXPECT_EQ("1023 B/s", NetworkSpeed::format(1023));
+    EXPECT_EQ("1.0 KB/s", NetworkSpeed::format(1024));
+    EXPECT_EQ("1.5 KB/s", NetworkSpeed::format(1536));
+    EXPECT_EQ("14 KB/s", NetworkSpeed::format(14 * 1024));
+    EXPECT_EQ("1.4 MB/s", NetworkSpeed::format(1.4 * 1024 * 1024));
+    EXPECT_EQ("3.0 GB/s", NetworkSpeed::format(3.0 * 1024 * 1024 * 1024));
+    // Past the last unit the number keeps counting rather than saying "TB/s" it has no
+    // column for, and a negative reading is not a rate at all.
+    EXPECT_EQ("1024 GB/s", NetworkSpeed::format(1024.0 * 1024 * 1024 * 1024));
+    EXPECT_EQ("0 B/s", NetworkSpeed::format(-5));
+}
+
+TEST(NetworkSpeedTest, ARateIsTwoSamplesOfOneInterfaceAndNothingElse)
+{
+    // The kernel's own column layout, shortened to two interfaces: a row is nine
+    // numbers, of which the first is received bytes and the ninth is sent.
+    const std::string routeWlan =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\n"
+            "wlan0\t00000000\t010116AC\t0003\t0\t0\t600\n";
+    const std::string routeEth =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\n"
+            "eth0\t00000000\t016E1FAC\t0003\t0\t0\t100\n";
+    const std::string routeNone =
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\n"
+            "lo\t00000000\t00000000\t0008\t0\t0\t0\n";
+    const auto dev = [](const std::string &interface, unsigned long long in, unsigned long long out) {
+        return "Inter-|   Receive                |  Transmit\n"
+               " face |bytes packets errs drop fifo frame compressed multicast|bytes packets\n"
+               + interface + ": " + std::to_string(in) + " 10 0 0 0 0 0 0 " + std::to_string(out) + "\n";
+    };
+
+    test::TemporaryDirectory directory;
+    directory.write("net/route", routeWlan);
+    directory.write("net/dev", dev("wlan0", 1000, 500));
+    int changes = 0;
+    shell::NetworkSpeed speed(directory.path());
+    const auto subscription = speed.changed.connect([&changes] { ++changes; });
+    speed.sample();
+    // One sample says where traffic goes, not how fast it went, and an unchanged
+    // reading is not something to tell the bar about.
+    EXPECT_FALSE(speed.rate().known);
+    EXPECT_EQ(0, changes);
+
+    directory.write("net/dev", dev("wlan0", 3000, 700));
+    speed.sample();
+    ASSERT_TRUE(speed.rate().known);
+    EXPECT_GT(speed.rate().down, 0);
+    // 2000 bytes in over 200 out, in the same interval.
+    EXPECT_GT(speed.rate().down, speed.rate().up);
+    EXPECT_EQ(1, changes);
+
+    // The route moved to another card: the difference between two interfaces' counters
+    // is not a rate, so the reading starts again.
+    directory.write("net/route", routeEth);
+    directory.write("net/dev", dev("eth0", 9000, 900));
+    speed.sample();
+    EXPECT_FALSE(speed.rate().known);
+    EXPECT_EQ(2, changes);
+
+    // Counters that went backwards - a card recreated, a reboot, a wrap - are the same
+    // story. The row shows zero rather than a negative rate.
+    directory.write("net/dev", dev("eth0", 100, 90));
+    speed.sample();
+    ASSERT_TRUE(speed.rate().known);
+    EXPECT_DOUBLE_EQ(0, speed.rate().down);
+    EXPECT_DOUBLE_EQ(0, speed.rate().up);
+    EXPECT_EQ(3, changes);
+
+    // No default route at all, and the indicator has nothing to report.
+    directory.write("net/route", routeNone);
+    speed.sample();
+    EXPECT_FALSE(speed.rate().known);
+    EXPECT_EQ(4, changes);
 }

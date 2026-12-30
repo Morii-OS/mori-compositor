@@ -6,18 +6,12 @@
 
 #include <optional>
 
-#include <pwd.h>
-#include <unistd.h>
-
 #include "core/main_loop.h"
-#include "cutefish/accounts/account_picture.h"
-#include "cutefish/accounts/user_account.h"
 #include "shell/shell.h"
 #include "shell/menubar/bar_item.h"
 #include "shell/menubar/menu_bar.h"
-#include "ui/image_view.h"
+#include "ui/branding.h"
 #include "ui/menu.h"
-#include "ui/painter.h"
 #include "ui/window.h"
 
 namespace cutefish::shell {
@@ -29,18 +23,12 @@ public:
         : BarItem(bar)
         , m_row(row)
     {
-        if (row.kind == AppMenusModel::Kind::User) {
-            setInsets(MenuBarMetrics::leadingInset(), MenuBarMetrics::trailingInset());
-            setGlyphWidth(MenuBarMetrics::kIconSize);
-            m_disc = addChild<Disc>();
-            m_avatar = addChild<ui::ImageView>();
-            m_avatar->setFillMode(ui::ImageView::FillMode::Stretch);
-            m_avatar->setMipmap(true);
-            m_avatar->setCornerRadius(MenuBarMetrics::kIconSize / 2);
-            m_avatar->setRendering(ui::ImageView::Rendering::MaskedLayer);
-            m_avatar->onStatusChanged = [this](ui::ImageView::Status status) {
-                m_disc->setVisible(status != ui::ImageView::Status::Ready);
-            };
+        if (row.kind == AppMenusModel::Kind::Brand) {
+            // Equal insets, so the mark is centred in the cell and lands one edge
+            // margin from the window's edge wherever the bar starts at x = 0.
+            setInsets(MenuBarMetrics::kSmallSpacing, MenuBarMetrics::kSmallSpacing);
+            setGlyphWidth(MenuBarMetrics::kBrandIconSize);
+            m_mark = addChild<BarIcon>();
         } else {
             setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
             m_label = addChild<BarLabel>();
@@ -53,22 +41,23 @@ public:
 
     double preferredWidth() const
     {
-        if (m_avatar)
-            return MenuBarMetrics::userCellWidth();
+        if (m_mark)
+            return MenuBarMetrics::brandCellWidth();
         return MenuBarMetrics::textCellWidth(m_label->sizeHint().width);
     }
 
-    void setAvatar(const std::string &file, ui::Color color)
-    {
-        if (!m_avatar)
-            return;
-        m_disc->setColor(color);
-        m_avatar->setSource(file);
-        m_disc->setVisible(m_avatar->status() != ui::ImageView::Status::Ready);
-    }
+    // The Bloom file being drawn, empty until the bar's ground is known.
+    const std::string &markSource() const { return m_source; }
 
     void updateLook()
     {
+        if (m_mark) {
+            // The ink is the master's own, so nothing here recolors the Bloom: the
+            // only decision is which of the two inked files the ground asks for.
+            m_source = ui::branding::markFile(bar()->lightContents(), ui::branding::Variant::Micro);
+            m_mark->setSource(m_source);
+            m_mark->setDropShadow(bar()->lightContents());
+        }
         if (m_label) {
             if (m_row.kind == AppMenusModel::Kind::Application)
                 m_label->setWeight(bar()->lightContents()
@@ -83,37 +72,17 @@ public:
 protected:
     void layout() override
     {
-        if (m_avatar) {
-            m_disc->setGeometry(centred({MenuBarMetrics::kIconSize, MenuBarMetrics::kIconSize}));
-            m_avatar->setGeometry(centred({MenuBarMetrics::kIconSize, MenuBarMetrics::kIconSize}));
-        }
+        if (m_mark)
+            m_mark->setGeometry(centred({MenuBarMetrics::kBrandIconSize, MenuBarMetrics::kBrandIconSize}));
         if (m_label)
             m_label->setGeometry(centred(m_label->sizeHint()));
     }
 
 private:
-    class Disc final : public ui::View
-    {
-    public:
-        void setColor(ui::Color color)
-        {
-            if (color == m_color)
-                return;
-            m_color = color;
-            requestPaint();
-        }
-
-    protected:
-        void paint(ui::Painter &painter) override { painter.fillEllipse(localRect(), m_color); }
-
-    private:
-        ui::Color m_color;
-    };
-
     const AppMenusModel::Row m_row;
     BarLabel *m_label = nullptr;
-    Disc *m_disc = nullptr;
-    ui::ImageView *m_avatar = nullptr;
+    BarIcon *m_mark = nullptr;
+    std::string m_source;
 };
 
 AppMenusView::AppMenusView(Shell *shell, MenuBarAppMenusHost host)
@@ -136,16 +105,6 @@ AppMenusView::AppMenusView(Shell *shell, MenuBarAppMenusHost host)
     m_subscriptions.push_back(m_model->keyActivated.connect([this](size_t row) { flash(row); }));
     m_subscriptions.push_back(m_model->keyReleased.connect([this] { endFlash(); }));
 
-    if (const passwd *entry = getpwuid(getuid()))
-        m_userColor = ui::Color::rgb(accounts::pictureColor(entry->pw_name));
-    setUserIcon({});
-    if (shell->bus()) {
-        if (base::dbus::Connection *system = base::dbus::Connection::system(core::mainLoop())) {
-            m_account = std::make_unique<accounts::UserAccount>(system);
-            m_subscriptions.push_back(m_account->changed.connect([this] { setUserIcon(m_account->iconFileName()); }));
-            setUserIcon(m_account->iconFileName());
-        }
-    }
     rebuildEntries();
 }
 
@@ -164,11 +123,9 @@ BarItem *AppMenusView::entry(size_t index) const
     return index < m_entries.size() ? m_entries[index] : nullptr;
 }
 
-void AppMenusView::setUserIcon(const std::string &file)
+std::string AppMenusView::brandSource() const
 {
-    m_userIcon = file;
-    if (!m_entries.empty())
-        m_entries.front()->setAvatar(m_userIcon, m_userColor);
+    return m_entries.empty() ? std::string() : m_entries.front()->markSource();
 }
 
 void AppMenusView::barChanged()
@@ -184,7 +141,7 @@ void AppMenusView::rebuildEntries()
 
     size_t keep = 0;
     while (keep < m_entries.size() && keep < rows.size() && m_entries[keep]->row() == rows[keep]
-           && rows[keep].kind == AppMenusModel::Kind::User)
+           && rows[keep].kind == AppMenusModel::Kind::Brand)
         ++keep;
     while (m_entries.size() > keep) {
         Entry *entry = m_entries.back();
@@ -195,7 +152,7 @@ void AppMenusView::rebuildEntries()
     }
     for (size_t i = keep; i < rows.size(); ++i) {
         Entry *entry = addChild<Entry>(m_host.bar, rows[i]);
-        entry->setName(rows[i].kind == AppMenusModel::Kind::User ? "user" : "entry-" + rows[i].title);
+        entry->setName(rows[i].kind == AppMenusModel::Kind::Brand ? "brand" : "entry-" + rows[i].title);
         const int index = int(i);
         entry->onClicked = [this, index](const ui::PointerEvent &event) {
             if (event.button != ui::MouseButton::Left)
@@ -215,8 +172,6 @@ void AppMenusView::rebuildEntries()
         };
         m_entries.push_back(entry);
     }
-    if (!m_entries.empty())
-        m_entries.front()->setAvatar(m_userIcon, m_userColor);
 
     if (m_currentIndex >= 0) {
         const std::optional<size_t> row =

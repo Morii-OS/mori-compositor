@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "base/i18n.h"
@@ -20,6 +21,7 @@
 #include "ui/theme.h"
 #include "ui/window.h"
 
+using cutefish::i18n::format;
 using cutefish::i18n::tr;
 
 namespace cutefish::shell {
@@ -87,6 +89,39 @@ ControlCenterView::ControlCenterView(ControlCenterServices &services)
     m_microphone->setTitle(tr("Microphone"));
     m_microphone->onClicked = [this] { m_services.setMicrophoneEnabled(!m_microphone->isChecked()); };
 
+    // What the battery has and what the session is allowed to ask for, rather than a switch
+    // drawn over a service that is not there.
+    m_battery = addChild<CardItem>();
+    m_battery->setArtwork("battery");
+    m_battery->setTitle(tr("Battery"));
+    m_battery->setHasDetail(true);
+    m_battery->onClicked = [this] { cyclePowerProfile(); };
+    m_battery->onDetail = [this] {
+        m_detailSource = m_battery;
+        if (onBatteryDetail)
+            onBatteryDetail();
+    };
+
+    m_session = addChild<SessionTile>();
+    m_session->onAction = [this](SessionTile::Action action) {
+        switch (action) {
+        case SessionTile::Lock:
+            m_services.lockScreen();
+            break;
+        case SessionTile::Suspend:
+            m_services.suspend();
+            break;
+        case SessionTile::Restart:
+            m_services.requestRestart();
+            break;
+        case SessionTile::Shutdown:
+            m_services.requestShutdown();
+            break;
+        default:
+            break;
+        }
+    };
+
     m_media = addChild<MediaTile>();
     m_media->onPrevious = [this] { m_services.mediaPrevious(); };
     m_media->onPlay = [this] { m_services.mediaPlay(); };
@@ -122,12 +157,13 @@ ControlCenterView::ControlCenterView(ControlCenterServices &services)
     if (m_separate) {
         for (CardItem *pill : {m_wireless, m_bluetooth})
             pill->setShape(CardItem::Shape::Pill);
-        for (CardItem *circle : circles())
+        for (CardItem *circle : allCircles())
             circle->setShape(CardItem::Shape::Circle);
         m_media->setSquare(true);
         m_brightness->setModule(true);
         m_sound->setModule(true);
         m_users->setCapsule(true);
+        m_session->setModule(true);
     }
 
     refresh();
@@ -144,11 +180,32 @@ void ControlCenterView::retranslate()
     m_doNotDisturb->setTitle(tr("Do Not Disturb"));
     m_camera->setTitle(tr("Camera"));
     m_microphone->setTitle(tr("Microphone"));
+    m_battery->setTitle(m_services.batteryAvailable() ? tr("Battery") : tr("Power"));
     // TRANSLATORS: the title of the screen brightness slider.
     m_brightness->setTitle(tr("Display"));
     m_sound->setTitle(tr("Sound"));
     m_users->retranslate();
+    m_session->retranslate();
     refresh();
+}
+
+// The next profile the machine answers for, or an empty string for one profile or none.
+std::string ControlCenterView::nextPowerProfile() const
+{
+    const std::vector<std::string> profiles = m_services.powerProfiles();
+    if (profiles.size() < 2)
+        return {};
+    const std::string current = m_services.powerProfile();
+    const auto it = std::find(profiles.begin(), profiles.end(), current);
+    // A profile the machine no longer offers starts the round again.
+    return it == profiles.end() ? profiles.front() : *(it + 1 == profiles.end() ? profiles.begin() : it + 1);
+}
+
+void ControlCenterView::cyclePowerProfile()
+{
+    const std::string next = nextPowerProfile();
+    if (!next.empty())
+        m_services.setPowerProfile(next);
 }
 
 void ControlCenterView::refresh()
@@ -170,10 +227,31 @@ void ControlCenterView::refresh()
     m_darkMode->setStatus(m_darkMode->isChecked() ? tr("On") : tr("Off"));
     m_doNotDisturb->setChecked(m_services.doNotDisturb());
     m_doNotDisturb->setStatus(m_doNotDisturb->isChecked() ? tr("On") : tr("Off"));
+    // A privacy switch the system has no service for is left out rather than drawn dead:
+    // clicking it would change nothing and say the camera was off.
+    const bool privacy = m_services.privacySwitchesAvailable();
+    m_camera->setVisible(privacy);
+    m_microphone->setVisible(privacy);
     m_camera->setChecked(m_services.cameraEnabled());
     m_camera->setStatus(m_camera->isChecked() ? tr("On") : tr("Off"));
     m_microphone->setChecked(m_services.microphoneEnabled());
     m_microphone->setStatus(m_microphone->isChecked() ? tr("On") : tr("Off"));
+
+    const bool battery = m_services.batteryAvailable();
+    m_battery->setVisible(battery || !m_services.powerProfiles().empty());
+    m_battery->setTitle(battery ? tr("Battery") : tr("Power"));
+    std::string status = battery ? std::to_string(m_services.chargePercent()) + "%" : std::string();
+    const std::string profile = powerProfileName(m_services.powerProfile());
+    if (!profile.empty())
+        status = status.empty() ? profile : format(tr("{charge} · {profile}"), {{"charge", status}, {"profile", profile}});
+    m_battery->setStatus(status);
+
+    // logind's answer for this session, button by button.
+    m_session->setCapability(SessionTile::Lock, m_services.canLockScreen());
+    m_session->setCapability(SessionTile::Suspend, m_services.canSuspend());
+    m_session->setCapability(SessionTile::Restart, m_services.canRestart());
+    m_session->setCapability(SessionTile::Shutdown, m_services.canShutdown());
+    m_session->setVisible(!m_session->shownActions().empty());
 
     m_media->setState(m_services.media());
 
@@ -250,9 +328,30 @@ std::vector<CardItem *> ControlCenterView::pills() const
     return result;
 }
 
-std::vector<CardItem *> ControlCenterView::circles() const
+std::vector<CardItem *> ControlCenterView::allCircles() const
 {
     return {m_darkMode, m_doNotDisturb, m_camera, m_microphone};
+}
+
+std::vector<CardItem *> ControlCenterView::circles() const
+{
+    std::vector<CardItem *> shown;
+    for (CardItem *card : allCircles()) {
+        if (card->isVisible())
+            shown.push_back(card);
+    }
+    return shown;
+}
+
+size_t ControlCenterView::circleRows(size_t shown, size_t columns)
+{
+    return columns == 0 ? 0 : (shown + columns - 1) / columns;
+}
+
+double ControlCenterView::circleGridHeight() const
+{
+    const size_t rows = circleRows(circles().size(), kToggleColumns);
+    return rows ? rows * CardItem::kHeight + (rows - 1) * kGap : 0;
 }
 
 // The device users on top; Wi-Fi and Bluetooth beside the media square; the
@@ -269,7 +368,13 @@ double ControlCenterView::separateHeight() const
         if (slider->isVisible())
             heights.push_back(slider->heightForWidth(kSeparateWidth));
     }
-    heights.push_back(cell);
+    const size_t rows = circleRows(circles().size(), kSeparateColumns);
+    if (rows)
+        heights.push_back(rows * cell + (rows - 1) * gap);
+    if (m_battery->isVisible())
+        heights.push_back(CardItem::kHeight);
+    if (m_session->isVisible())
+        heights.push_back(cell);
     double height = 0;
     for (double value : heights)
         height += value;
@@ -306,11 +411,24 @@ void ControlCenterView::layoutSeparate()
         y += height + gap;
     }
 
-    double x = 0;
+    size_t index = 0;
     for (CardItem *circle : circles()) {
-        circle->setGeometry({x, y, cell, cell});
-        x += cell + gap;
+        circle->setGeometry({(index % kSeparateColumns) * (cell + gap), y + (index / kSeparateColumns) * (cell + gap),
+                            cell, cell});
+        ++index;
     }
+    if (index)
+        y += circleRows(index, kSeparateColumns) * (cell + gap) - gap;
+    // The discs were the last row, so they took no trailing gap; the charge and the session
+    // below them are rows of their own and stand kModuleGap away like every other pair.
+    if (index && (m_battery->isVisible() || m_session->isVisible()))
+        y += gap;
+    if (m_battery->isVisible()) {
+        m_battery->setGeometry({0, y, kSeparateWidth, CardItem::kHeight});
+        y += CardItem::kHeight + gap;
+    }
+    if (m_session->isVisible())
+        m_session->setGeometry({0, y, kSeparateWidth, cell});
 }
 
 double ControlCenterView::radiusOf(const ui::View *module) const
@@ -319,7 +437,10 @@ double ControlCenterView::radiusOf(const ui::View *module) const
         return panel::tileRadius();
     if (module == m_users)
         return module->geometry().height / 2;
-    if (module != m_media && module != m_brightness && module != m_sound)
+    // The discs are round; a module wider than it is tall is as round as its own
+    // height allows, so a corner never swallows a row.
+    if (module != m_media && module != m_brightness && module != m_sound && module != m_battery &&
+        module != m_session)
         return panel::kModuleCell / 2;
     const double radius = module == m_media ? panel::mediaRadius() : panel::moduleRadius();
     return std::min(radius, module->geometry().height / 2);
@@ -364,6 +485,23 @@ void ControlCenterView::appendGlass(std::vector<render::BackdropItem> &items, fl
     add(m_sound, false);
     for (const CardItem *circle : circles())
         add(circle, true);
+    add(m_battery, false);
+    add(m_session, false);
+}
+
+std::vector<ui::View *> ControlCenterView::modules() const
+{
+    std::vector<ui::View *> result {m_users};
+    for (CardItem *card : {m_wireless, m_ethernet, m_bluetooth})
+        result.push_back(card);
+    result.push_back(m_media);
+    result.push_back(m_battery);
+    for (CardItem *circle : allCircles())
+        result.push_back(circle);
+    for (TileSlider *slider : {m_brightness, m_sound})
+        result.push_back(slider);
+    result.push_back(m_session);
+    return result;
 }
 
 double ControlCenterView::layoutHeight() const
@@ -375,11 +513,16 @@ double ControlCenterView::layoutHeight() const
     if (m_users->isVisible())
         heights.push_back(m_users->heightForWidth(width));
     heights.push_back(CardItem::kHeight + m_connectionExtent);
-    heights.push_back(CardItem::kHeight + kRowStep);
+    if (const double toggles = circleGridHeight(); toggles > 0)
+        heights.push_back(toggles);
+    if (m_battery->isVisible())
+        heights.push_back(CardItem::kHeight);
     if (m_brightness->isVisible())
         heights.push_back(m_brightness->heightForWidth(width));
     if (m_sound->isVisible())
         heights.push_back(m_sound->heightForWidth(width));
+    if (m_session->isVisible())
+        heights.push_back(m_session->heightForWidth(width));
     double height = 0;
     for (double value : heights)
         height += value;
@@ -435,13 +578,17 @@ void ControlCenterView::layout()
     }
     y += area + kGap;
 
-    int index = 0;
-    for (CardItem *card : circles()) {
-        card->setGeometry({kGap + (index % 2) * (kColumn + kGap), y + (index / 2) * kRowStep,
-                           kColumn, CardItem::kHeight});
-        ++index;
+    const std::vector<CardItem *> toggles = circles();
+    for (size_t index = 0; index < toggles.size(); ++index) {
+        toggles[index]->setGeometry({kGap + (index % kToggleColumns) * (kColumn + kGap),
+                                     y + (index / kToggleColumns) * kRowStep, kColumn, CardItem::kHeight});
     }
-    y += 2 * kRowStep;
+    y += circleGridHeight() + kGap;
+
+    if (m_battery->isVisible()) {
+        m_battery->setGeometry({kGap, y, width, CardItem::kHeight});
+        y += CardItem::kHeight + kGap;
+    }
 
     for (TileSlider *slider : {m_brightness, m_sound}) {
         if (!slider->isVisible())
@@ -449,6 +596,11 @@ void ControlCenterView::layout()
         const double height = slider->heightForWidth(width);
         slider->setGeometry({kGap, y, width, height});
         y += height + kGap;
+    }
+
+    if (m_session->isVisible()) {
+        const double height = m_session->heightForWidth(width);
+        m_session->setGeometry({kGap, y, width, height});
     }
 }
 
@@ -541,7 +693,7 @@ void ControlCenterPager::slideTo(double target)
     m_detail->setLayered(true);
     if (!m_sheet) {
         setClipsChildren(true);
-        setChildClipRadius(componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius));
+        setChildClipRadius(panel::panelRadius());
     }
     m_tween->start();
 }
@@ -624,7 +776,7 @@ base::RectF ControlCenterPager::glassRoom() const
 
 double ControlCenterPager::sourceRadius() const
 {
-    const double page = componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius);
+    const double page = panel::panelRadius();
     return m_source && m_source->isVisible() ? m_main->radiusOf(m_source) : page;
 }
 
@@ -639,7 +791,7 @@ ui::RectF ControlCenterPager::sheetRect() const
 double ControlCenterPager::sheetRadius() const
 {
     const ui::RectF sheet = sheetRect();
-    const double page = componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius);
+    const double page = panel::panelRadius();
     return std::min(lerp(sourceRadius(), page, m_progress), std::min(sheet.width, sheet.height) / 2);
 }
 
@@ -742,7 +894,7 @@ void ControlCenterPager::appendPanelGlass(std::vector<render::BackdropItem> &ite
     const ui::PointF end = mapToWindow({rect.x + rect.width, rect.y + rect.height});
     render::BackdropItem panel;
     panel.rect = base::RectF(snapped(start.x), snapped(start.y), snapped(end.x - start.x), snapped(end.y - start.y));
-    panel.radius = componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius);
+    panel.radius = panel::panelRadius();
     const std::optional<PresenceStyle> &style = shellStyle().controlCenter.presence;
     items.push_back(presentItem(panel, panel::controlCenterGlass(), style.value_or(PresenceStyle {}), presence));
 }
@@ -773,7 +925,7 @@ std::vector<render::BackdropItem> ControlCenterPager::glass(const GlassPresence 
     if (m_detail && !frame.isEmpty()) {
         render::BackdropItem page;
         page.rect = frame;
-        page.radius = componentRadius(ShellComponent::ControlCenter, panel::kPanelRadius);
+        page.radius = panel::panelRadius();
         page.opacity = float(m_progress);
         const std::optional<PresenceStyle> &style = shellStyle().controlCenter.presence;
         items.push_back(presentItem(page, panel::controlCenterGlass(), style.value_or(PresenceStyle {}), presence));

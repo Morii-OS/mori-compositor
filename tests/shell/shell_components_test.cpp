@@ -289,7 +289,7 @@ TEST_F(ShellComponentsTest, TheOsdShowsTopCentreBelowTheBarAndGoes)
     EXPECT_EQ(shell::shellDataFile("audio-volume-medium-symbolic.svg"), osd->track()->icon());
     EXPECT_TRUE(osd->window()->surface()->glass().enabled);
     EXPECT_EQ(base::Rect(0, 0, 280, 54), osd->window()->surface()->backgroundBlurRect());
-    EXPECT_EQ(18, osd->window()->surface()->backgroundBlurRadius());
+    EXPECT_EQ(ui::Theme::current().panelRadius, osd->window()->surface()->backgroundBlurRadius());
     frame();
 
     osd->toggleMute();
@@ -2026,4 +2026,74 @@ TEST_F(ShellComponentsTest, AStoredDockSizePairDrawsBothSizes)
     EXPECT_EQ(sameRowOtherContainer.pitch(), metrics.pitch());
     EXPECT_NE(sameRowOtherContainer.lengthPadding, metrics.lengthPadding);
     EXPECT_NE(sameRowOtherContainer.thickness(), metrics.thickness());
+}
+
+// A spacing control that never reached the screen would not be a control. Until a number is
+// chosen the gap keeps scaling with the icons, exactly as it did before the setting existed;
+// once one is chosen the row keeps it through every icon size the control can name, and the
+// container stays wherever the background setting put it.
+TEST_F(ShellComponentsTest, TheIconSpacingReachesTheDrawnRow)
+{
+    auto *dock = openDock("[Dock]\nPinned=files, terminal\nIconSize=54\nBackgroundSize=140\n");
+    shell::DockSettings &settings = dock->dock().settings();
+    const auto settle = [&] {
+        EXPECT_TRUE(test::runUntil([&] {
+            frame();
+            return !dock->applicationPresentation()->isRunning() && !dock->magnifier().isMoving();
+        }));
+        frame();
+    };
+    const auto pitch = [&] {
+        return int(std::lround(dock->icons()[2]->geometry().x - dock->icons()[1]->geometry().x));
+    };
+
+    ASSERT_GE(dock->icons().size(), 3u);
+    settle();
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, settings.iconSpacing());
+    EXPECT_EQ(shell::DockMetrics::forSizes(54, 140).pitch(), pitch());
+
+    // Inherited: the icons take their gap with them.
+    settings.setIconSize(90);
+    settle();
+    EXPECT_EQ(shell::DockMetrics::forSizes(90, 140).pitch(), pitch());
+    settings.setIconSize(54);
+    settle();
+    EXPECT_EQ(shell::DockMetrics::forSizes(54, 140).pitch(), pitch());
+
+    // Chosen: the gap is its own number and no icon size talks to it.
+    settings.setIconSpacing(40);
+    settle();
+    EXPECT_EQ(40, settings.iconSpacing());
+    EXPECT_EQ(shell::DockMetrics::forSizes(54, 140, 40).pitch(), pitch());
+    for (const int iconSize : {shell::DockMetrics::kSmallestIconSize, shell::DockMetrics::kBaseIconSize,
+                               shell::DockMetrics::kLargestIconSize}) {
+        settings.setIconSize(iconSize);
+        settle();
+        EXPECT_EQ(iconSize + 40, pitch()) << "icon size " << iconSize;
+        EXPECT_EQ(40, settings.iconSpacing());
+        // The container is the container, until the row needs more of it than it was given -
+        // which is the floor the background setting has always had, not the spacing's doing.
+        EXPECT_EQ(std::max(140, shell::DockMetrics::minimumBackgroundSize(iconSize)),
+                  dock->panelRect().height()) << "icon size " << iconSize;
+    }
+
+    // The tightest number the control offers is a real one: the icons come to rest against
+    // each other without overlapping, and the row keeps its room at the ends of the dock.
+    settings.setIconSize(shell::DockMetrics::kBaseIconSize);
+    settings.setIconSpacing(shell::DockMetrics::kSmallestIconSpacing);
+    settle();
+    EXPECT_EQ(shell::DockMetrics::kBaseIconSize, pitch());
+    for (size_t row = 1; row + 1 < dock->icons().size(); ++row) {
+        const ui::RectF left = dock->icons()[row]->geometry();
+        const ui::RectF right = dock->icons()[row + 1]->geometry();
+        EXPECT_LE(left.x + left.width, right.x + 1.0) << "row " << row;
+    }
+
+    // Back to the icons. The setting goes on existing; it just stops saying anything.
+    settings.setIconSpacing(shell::DockMetrics::kInheritedIconSpacing);
+    settle();
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, settings.iconSpacing());
+    settings.setIconSize(90);
+    settle();
+    EXPECT_EQ(shell::DockMetrics::forSizes(90, 140).pitch(), pitch());
 }

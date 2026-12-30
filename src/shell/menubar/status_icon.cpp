@@ -5,6 +5,7 @@
 #include "shell/menubar/status_icon.h"
 
 #include <cmath>
+#include <utility>
 
 #include "shell/shell_data.h"
 #include "shell/menubar/battery.h"
@@ -221,6 +222,47 @@ void ClockItem::updateLook()
 }
 
 void ClockItem::layout()
+{
+    m_label->setGeometry(centred(m_label->sizeHint()));
+}
+
+TextItem::TextItem(BarContext *bar, std::string name)
+    : BarItem(bar)
+{
+    setName(std::move(name));
+    setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
+    m_label = addChild<BarLabel>();
+    // Rates move every second, and a number whose digits shift about in its cell is
+    // read as a flicker rather than as a change. The clock asks for the same thing.
+    m_label->setFontFeatures({{"tnum", 1}});
+    updateLook();
+}
+
+void TextItem::setText(const std::string &text)
+{
+    if (text == m_text)
+        return;
+    m_text = text;
+    const double width = m_label->sizeHint().width;
+    m_label->setText(m_text);
+    requestLayout();
+    if (m_label->sizeHint().width != width && onPreferredWidthChanged)
+        onPreferredWidthChanged();
+}
+
+double TextItem::preferredWidth() const
+{
+    return MenuBarMetrics::textCellWidth(m_label->sizeHint().width);
+}
+
+void TextItem::updateLook()
+{
+    m_label->setTextColor(bar()->textColor());
+    m_label->setDropShadow(bar()->lightContents());
+    barChanged();
+}
+
+void TextItem::layout()
 {
     m_label->setGeometry(centred(m_label->sizeHint()));
 }

@@ -22,6 +22,7 @@
 
 using cutefish::i18n::format;
 using cutefish::i18n::tr;
+using cutefish::i18n::trNoop;
 
 namespace cutefish::shell {
 
@@ -884,9 +885,230 @@ void DeviceUsersTile::paint(ui::Painter &painter)
     double y = inset();
     for (const Row &row : m_rows) {
         const double height = rowHeight(row, geometry().width);
-        painter.fillRoundedRect({geometry().width - inset() - 6, y + (height - 6) / 2, 6, 6}, 3, row.dot);
+        // A dot is a circle, so its radius is half of itself; that is not a corner the
+        // scale has an opinion about.
+        constexpr double kDot = 6;
+        painter.fillRoundedRect({geometry().width - inset() - kDot, y + (height - kDot) / 2, kDot, kDot}, kDot / 2,
+                                row.dot);
         y += height + spacing;
     }
+}
+
+namespace {
+
+const char *const kSessionCaptions[] = {
+        // TRANSLATORS: the Control Center's button that asks the session to hold the screen.
+        trNoop("Lock"),
+        // TRANSLATORS: the Control Center's button that asks the session to sleep.
+        trNoop("Suspend"),
+        // TRANSLATORS: the Control Center's button that asks the machine to start again.
+        trNoop("Restart"),
+        // TRANSLATORS: the Control Center's button that asks the machine to switch off.
+        trNoop("Shut Down"),
+};
+
+const char *const kSessionArtwork[] = {"session-lock", "session-suspend", "session-restart", "session-shutdown"};
+
+} // namespace
+
+// One action of the session's, its glyph over what it does. The whole cell answers a
+// press, so the words are part of the button rather than a label beside it.
+class SessionTile::Cell final : public ui::View
+{
+public:
+    static constexpr double kContentPadding = 8;
+    static constexpr double kVerticalInset = 4;
+
+    Cell(SessionTile *owner, std::string artwork, std::string caption)
+        : m_owner(owner)
+        , m_artwork(std::move(artwork))
+    {
+        m_icon = addChild<SvgIcon>();
+        m_caption = addChild<ui::Label>(std::move(caption));
+        m_caption->setElide(ui::Label::Elide::Right);
+        m_caption->setFontSize(ui::Theme::current().smallFontSize());
+        setTracksHover(true);
+    }
+
+    void setCaption(std::string caption) { m_caption->setText(std::move(caption)); }
+    SvgIcon *icon() const { return m_icon; }
+    ui::Label *caption() const { return m_caption; }
+
+    std::function<void()> onClicked;
+
+    bool acceptsPointer() const override { return true; }
+
+protected:
+    void layout() override
+    {
+        const ui::RectF rect = localRect();
+        // The look's ink follows the tile's, as the other modules' does.
+        const bool white = panel::dark(this);
+        const ui::Color color = white
+                ? (m_owner->isModule() ? panel::moduleTextColor(m_owner) : kWhite)
+                : kLightArtwork;
+        m_icon->setFile(panel::artwork(m_artwork, white));
+        m_icon->setTint(white && color != kWhite ? std::optional<ui::Color>(color) : std::nullopt);
+        m_caption->setColor(m_owner->isModule() ? panel::moduleTextColor(m_owner) : panel::ink(this));
+
+        const double height = m_caption->sizeHint().height;
+        const double content = SessionTile::kIconSize + SessionTile::kTextGap + height;
+        const double top = (rect.height - content) / 2;
+        m_icon->setGeometry({(rect.width - SessionTile::kIconSize) / 2, top, SessionTile::kIconSize,
+                            SessionTile::kIconSize});
+        m_caption->setGeometry({0, top + SessionTile::kIconSize + SessionTile::kTextGap, rect.width, height});
+    }
+
+    void paint(ui::Painter &painter) override
+    {
+        if (!isHovered())
+            return;
+        const ui::RectF rect = localRect();
+        const double height = std::max(0.0, rect.height - 2 * kVerticalInset);
+        const double width = std::min(rect.width, std::max(SessionTile::kIconSize, m_caption->sizeHint().width)
+                        + 2 * kContentPadding);
+        const ui::Color fill = m_owner->isModule() ? panel::moduleFillColor(m_owner, m_pressed && m_inside)
+                                                   : panel::plateColor(m_owner, m_pressed && m_inside);
+        painter.fillRoundedRect({(rect.width - width) / 2, (rect.height - height) / 2, width, height}, height / 2,
+                                fill);
+    }
+
+    void hoverChanged() override
+    {
+        requestPaint();
+    }
+
+    void pointerPress(const ui::PointerEvent &event) override
+    {
+        if (event.button != ui::MouseButton::Left)
+            return;
+        m_pressed = true;
+        m_inside = true;
+        requestPaint();
+    }
+
+    void pointerMove(const ui::PointerEvent &event) override
+    {
+        if (!m_pressed)
+            return;
+        const ui::RectF rect = localRect();
+        const bool inside = event.position.x >= 0 && event.position.y >= 0 && event.position.x < rect.width
+                && event.position.y < rect.height;
+        if (inside != m_inside) {
+            m_inside = inside;
+            requestPaint();
+        }
+    }
+
+    void pointerRelease(const ui::PointerEvent &event) override
+    {
+        if (event.button != ui::MouseButton::Left || !m_pressed)
+            return;
+        pointerMove(event);
+        m_pressed = false;
+        requestPaint();
+        if (!m_inside)
+            return;
+        if (onClicked)
+            onClicked();
+    }
+
+private:
+    SessionTile *m_owner;
+    std::string m_artwork;
+    SvgIcon *m_icon;
+    ui::Label *m_caption;
+    bool m_pressed = false;
+    bool m_inside = false;
+};
+
+SessionTile::SessionTile()
+{
+    for (size_t i = 0; i < size_t(kActionCount); ++i) {
+        Entry entry;
+        entry.action = Action(i);
+        const Action action = entry.action;
+        Cell *cell = addChild<Cell>(this, kSessionArtwork[i], tr(kSessionCaptions[i]));
+        cell->onClicked = [this, action] {
+            if (onAction)
+                onAction(action);
+        };
+        entry.cell = cell;
+        m_entries.push_back(entry);
+    }
+}
+
+void SessionTile::setModule(bool module)
+{
+    if (module == m_module)
+        return;
+    m_module = module;
+    requestLayout();
+    requestPaint();
+}
+
+void SessionTile::setCapability(Action action, bool allowed)
+{
+    m_entries[size_t(action)].cell->setVisible(allowed);
+    requestLayout();
+}
+
+bool SessionTile::hasCapability(Action action) const
+{
+    return m_entries[size_t(action)].cell->isVisible();
+}
+
+std::vector<SessionTile::Action> SessionTile::shownActions() const
+{
+    std::vector<Action> shown;
+    for (const Entry &entry : m_entries) {
+        if (entry.cell->isVisible())
+            shown.push_back(entry.action);
+    }
+    return shown;
+}
+
+ui::View *SessionTile::controlAt(Action action) const
+{
+    return m_entries[size_t(action)].cell;
+}
+
+void SessionTile::retranslate()
+{
+    for (const Entry &entry : m_entries)
+        entry.cell->setCaption(tr(kSessionCaptions[size_t(entry.action)]));
+    requestLayout();
+}
+
+double SessionTile::heightForWidth(double /*width*/) const
+{
+    return m_module ? kModuleHeight : kHeight;
+}
+
+void SessionTile::layout()
+{
+    std::vector<Cell *> cells;
+    for (const Entry &entry : m_entries) {
+        if (entry.cell->isVisible())
+            cells.push_back(entry.cell);
+    }
+    const ui::RectF rect = localRect();
+    if (cells.empty())
+        return;
+    // The buttons share the row, which is why the row is left out whole when one of them
+    // cannot be asked.
+    const double width = std::max(0.0, (rect.width - 2 * kSidePadding - (cells.size() - 1) * kCellGap)
+            / double(cells.size()));
+    double x = kSidePadding;
+    for (Cell *cell : cells) {
+        cell->setGeometry({x, 0, width, rect.height});
+        x += width + kCellGap;
+    }
+}
+
+void SessionTile::paint(ui::Painter &painter)
+{
+    panel::paintTile(painter, localRect(), this);
 }
 
 } // namespace cutefish::shell

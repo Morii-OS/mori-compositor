@@ -32,6 +32,11 @@ public:
     virtual ~BarContext() = default;
 
     virtual bool lightContents() const = 0;
+    // The corner radius of this bar's plates and of what hangs from it. A bar that
+    // is not the session's menu bar - the unlock screen's strip - has no Menu
+    // settings of its own and keeps the theme's small radius, which is the number
+    // the shipped bar drew with.
+    virtual double cornerRadius() const;
     ui::Color textColor() const;
     ui::Color menuTextColor() const;
     virtual void platePainted() {}
@@ -163,28 +168,6 @@ private:
     ui::Label *m_shadowText;
     ui::StyledLabel *m_label;
     int m_weight = MenuBarMetrics::kRegularWeight;
-};
-
-// The Mori Bloom at the bar's leading edge, and nothing else: no plate, no
-// click, no menu. A view that accepts no pointer, so the bar's own row answers
-// a click made on it, which is what a mark should do.
-class BarBrand : public ui::View
-{
-public:
-    explicit BarBrand(BarContext *bar);
-
-    double preferredWidth() const { return MenuBarMetrics::brandCellWidth(); }
-    // The Bloom file being drawn, empty until the bar's ground is known.
-    const std::string &source() const { return m_source; }
-    void updateLook();
-
-protected:
-    void layout() override;
-
-private:
-    BarContext *m_bar;
-    BarIcon *m_icon = nullptr;
-    std::string m_source;
 };
 
 } // namespace cutefish::shell

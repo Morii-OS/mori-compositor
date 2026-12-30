@@ -30,13 +30,16 @@ public:
     static constexpr int kEdgeDistance = 8;
     static constexpr int kSpacing = 10;
     static constexpr double kMaximumScreenFill = 0.6;
-    static constexpr double kRadius = 20;
     // Window room above and left of the card for the close button's overhang.
     // Also the room for the button's own shadow.
     static constexpr int kPadX = 15;
     static constexpr int kPadY = 10;
     static constexpr std::chrono::milliseconds kDefaultTimeout {7000};
     static constexpr std::chrono::milliseconds kMinimumTimeout {3000};
+
+    // The scale's card step, as the notification centre's cards: a banner and a card in
+    // the list are the same surface, and were the same number before.
+    static double cardRadius();
 
     class Banner
     {

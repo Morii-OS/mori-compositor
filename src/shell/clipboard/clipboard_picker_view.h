@@ -44,12 +44,16 @@ public:
     static constexpr int kWidth = 720;
     static constexpr int kHeight = 440;
     static constexpr int kPadding = 12;
-    static constexpr double kCardRadius = 18;
-    static constexpr double kRowRadius = kCardRadius - kPadding;
     static constexpr int kHeaderHeight = 40;
     static constexpr int kRowHeight = 36;
     static constexpr int kIconSize = 24;
     static constexpr int kPageRows = 6;
+
+    // The scale's panel step: the picker is a surface the shell floats over the desktop,
+    // the same kind of thing as the Control Center, whose corner it now shares rather than
+    // rounding itself 2 px wider. A row takes that corner one padding inside it.
+    static double cardRadius();
+    static double rowRadius();
 
     explicit ClipboardPickerView(ClipboardHistory &history);
     ~ClipboardPickerView() override;

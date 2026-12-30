@@ -6,8 +6,11 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <string>
 #include <tuple>
 
 #include <linux/input-event-codes.h>
@@ -22,6 +25,7 @@
 #include "fake_renderer.h"
 #include "input/input_manager.h"
 #include "input/seat.h"
+#include "brand_directory.h"
 #include "loop_test_util.h"
 #include "scene/node.h"
 #include "scene/scene.h"
@@ -42,6 +46,7 @@
 #include "wm/window_manager.h"
 
 using namespace cutefish;
+using cutefish::testsupport::ScopedBrandDirectory;
 namespace dbus = base::dbus;
 
 namespace {
@@ -452,23 +457,93 @@ protected:
     }
 };
 
+// org.freedesktop.login1.Manager for one seat: the four answers the desktop reads about
+// what this session may ask for. The name goes back to the bus when the test is done, so
+// the rest of the binary sees a desktop with nothing to tell it.
+class FakeLogin1
+{
+public:
+    explicit FakeLogin1(dbus::Connection *bus)
+        : m_object(bus, "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
+        , m_bus(bus)
+    {
+        for (const char *name : {"CanLockScreen", "CanSuspend", "CanReboot", "CanPowerOff"}) {
+            m_answers[name] = "yes";
+            const std::string key = name;
+            m_object.addProperty(key, [this, key] { return m_answers[key]; });
+        }
+        EXPECT_TRUE(m_bus->requestName("org.freedesktop.login1"));
+        EXPECT_TRUE(m_object.publish());
+    }
+
+    ~FakeLogin1() { m_bus->releaseName("org.freedesktop.login1"); }
+
+    void set(const std::string &name, const std::string &answer)
+    {
+        m_answers[name] = answer;
+        m_object.emitPropertiesChanged({name});
+    }
+
+private:
+    dbus::Object m_object;
+    dbus::Connection *m_bus;
+    std::map<std::string, std::string> m_answers;
+};
+
 } // namespace
 
-TEST_F(AppMenusTest, TheUserEntryAloneWithNothingFocusedAndNoDesktopMenu)
+TEST_F(AppMenusTest, TheBrandEntryAloneWithNothingFocusedAndNoDesktopMenu)
 {
     EXPECT_TRUE(view->model().isDesktop());
     ASSERT_EQ(titles(), (std::vector<std::string> {"", "Desktop"}));
-    EXPECT_EQ(shell::AppMenusModel::Kind::User, view->model().rows()[0].kind);
+    EXPECT_EQ(shell::AppMenusModel::Kind::Brand, view->model().rows()[0].kind);
     EXPECT_EQ(shell::AppMenusModel::Kind::Application, view->model().rows()[1].kind);
 
-    EXPECT_EQ(ui::RectF(0, 0, 46, 32), entryRect(0));
-    EXPECT_EQ(9, view->entry(0)->leftInset());
-    EXPECT_EQ(3, view->entry(0)->rightInset());
-    EXPECT_EQ(46, entryRect(1).x);
+    // The Mori Bloom, in the cell every other single mark in the bar takes: its ink
+    // one edge margin from the window's edge, and the next cell running on from 40.
+    EXPECT_EQ(ui::RectF(0, 0, 40, 32), entryRect(0));
+    EXPECT_EQ(6, view->entry(0)->leftInset());
+    EXPECT_EQ(6, view->entry(0)->rightInset());
+    EXPECT_EQ(shell::MenuBarMetrics::kEdgeMargin, entryCentre(0).x() - 8);
+    EXPECT_EQ(40, entryRect(1).x);
     EXPECT_EQ(3, view->entry(1)->leftInset());
 }
 
-TEST_F(AppMenusTest, TheUserMenuOpensUnderItsPlateAndClosesOnASecondClick)
+TEST_F(AppMenusTest, TheBarLeadingCellDrawsTheMoriBloomForItsGround)
+{
+    ScopedBrandDirectory brand;
+
+    // Dark ground, light ink: the bar's contents are light here, so the mark is the
+    // master inked for a dark field.
+    ASSERT_FALSE(bar->lightContents());
+    view->barChanged();
+    EXPECT_EQ(brand.dirName() + "/mori-bloom-micro-light.svg", view->brandSource());
+
+    bar->light = true;
+    view->barChanged();
+    EXPECT_EQ(brand.dirName() + "/mori-bloom-micro-dark.svg", view->brandSource());
+    bar->light = false;
+    view->barChanged();
+
+    // 16 px of mark, one edge margin from the window's edge, centred in the band, and
+    // the micro master because 16 is where the reference's own gutter closes.
+    const ui::RectF cell = entryRect(0);
+    const ui::RectF mark = view->entry(0)->children().front()->geometry();
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, mark.width);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, mark.height);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kEdgeMargin, mark.x);
+    EXPECT_DOUBLE_EQ((shell::MenuBarMetrics::kHeight - shell::MenuBarMetrics::kBrandIconSize) / 2, mark.y);
+    EXPECT_DOUBLE_EQ(shell::MenuBarMetrics::kBrandIconSize, shell::MenuBarMetrics::kIconSize);
+
+    // One Bloom in the bar, not two: the cell that carries the account's commands is
+    // the cell that carries the mark, so the bar's left edge is not a pair of the same
+    // drawing side by side, one of which answers nothing.
+    EXPECT_EQ(1, std::count_if(view->children().begin(), view->children().end(), [](const auto &child) {
+                  return child->name() == "brand";
+              }));
+}
+
+TEST_F(AppMenusTest, TheSessionMenuOpensUnderItsPlateAndClosesOnASecondClick)
 {
     click(entryCentre(0).x(), 16);
     ASSERT_EQ(0, view->currentIndex());
@@ -480,7 +555,7 @@ TEST_F(AppMenusTest, TheUserMenuOpensUnderItsPlateAndClosesOnASecondClick)
     EXPECT_TRUE(menu->isOpen());
     const auto bounds = menuBounds();
     ASSERT_TRUE(bounds);
-    EXPECT_EQ(9, bounds->x());
+    EXPECT_EQ(6, bounds->x());
     EXPECT_EQ(38, bounds->y());
     EXPECT_EQ(1u, manager.popupGrabs().size());
 
@@ -516,6 +591,53 @@ TEST_F(AppMenusTest, TheUserMenuOpensUnderItsPlateAndClosesOnASecondClick)
     click(700, 500);
     EXPECT_EQ(-1, view->currentIndex());
     EXPECT_TRUE(manager.popupGrabs().empty());
+}
+
+// A seat that is refused an action is not offered one: the row goes, and the rule that led
+// to it goes with it.
+TEST_F(AppMenusTest, TheSessionMenuShowsOnlyWhatTheSeatIsAllowedToAsk)
+{
+    // The bar reads its answers from the session bus it was built on.
+    FakeLogin1 login(dbus::Connection::session(core::mainLoop()));
+    login.set("CanSuspend", "no");
+    login.set("CanReboot", "no");
+    login.set("CanPowerOff", "auth_cancelled");
+    ASSERT_TRUE(test::runUntil([&] {
+        return !menuBar->powerActions().canSuspend() && !menuBar->powerActions().canReboot()
+                && !menuBar->powerActions().canPowerOff();
+    })) << "the bar never read logind's answer";
+
+    click(entryCentre(0).x(), 16);
+    ui::Menu *menu = view->openMenu();
+    ASSERT_NE(nullptr, menu);
+    ASSERT_TRUE(menu->isOpen());
+    // About, Settings, a rule, Suspend, Restart, Shutdown, a rule, Lock screen, Log out.
+    ASSERT_EQ(9u, menu->itemCount());
+    EXPECT_TRUE(menu->isItemVisible(0));
+    EXPECT_TRUE(menu->isItemVisible(1));
+    EXPECT_FALSE(menu->isItemVisible(2));
+    EXPECT_FALSE(menu->isItemVisible(3));
+    EXPECT_FALSE(menu->isItemVisible(4));
+    EXPECT_FALSE(menu->isItemVisible(5));
+    EXPECT_TRUE(menu->isItemVisible(6));
+    EXPECT_TRUE(menu->isItemVisible(7));
+    EXPECT_TRUE(menu->isItemVisible(8));
+
+    // An answer that moves while the menu is open moves the menu: the seat is let sleep
+    // again, and the row comes back without anyone closing and opening it.
+    login.set("CanSuspend", "yes");
+    ASSERT_TRUE(test::runUntil([&] { return menu->isItemVisible(3); }));
+    EXPECT_TRUE(menu->isItemVisible(2));
+    EXPECT_TRUE(menu->isOpen());
+
+    // A lock screen that will not run takes its own rule out with it, leaving the entries
+    // the desktop answers for itself and the way out.
+    login.set("CanLockScreen", "no");
+    ASSERT_TRUE(test::runUntil([&] { return !menu->isItemVisible(7); }));
+    EXPECT_FALSE(menu->isItemVisible(6));
+    EXPECT_TRUE(menu->isItemVisible(8));
+
+    key(KEY_ESC);
 }
 
 TEST_F(AppMenusTest, TheDesktopShowsItsMainMenu)

@@ -98,7 +98,8 @@ struct MenuBarMetrics {
     // short of the window's edge instead of running into it. The plate begins at
     // the inset and the ink nine further in, which puts an end item's ink 18 px
     // from the edge - the margin, and half a plate again. These are the insets of
-    // the user's avatar at the bar's left and of the clock at its right.
+    // the clock at the bar's right; the Bloom at its left is not an end cell and
+    // keeps the bar's ordinary cell instead, so its ink is one edge margin in.
     static constexpr double leadingInset() { return kEdgeMargin - (kItemGap - kHighlightGap) / 2; }
     static constexpr double trailingInset() { return kHighlightGap / 2; }
     // The clock's cell: the label, the space to its panel, and the bar's edge.
@@ -106,10 +107,6 @@ struct MenuBarMetrics {
     {
         return kItemGap / 2 + textWidth + 2 * kSmallSpacing + kEdgeMargin;
     }
-    // The user row's cell: the avatar with an edge margin before it and the
-    // plate's own room after it.
-    static constexpr double userCellWidth() { return kItemGap / 2 + kEdgeMargin + kIconSize + 2 * kSmallSpacing; }
-
     // The one ink width that is an item's own shape rather than the bar's: a
     // battery shell is drawn wider than it is tall, and 1.2.0 gave it 6 more
     // logical pixels than a symbolic mark.
@@ -122,18 +119,49 @@ struct MenuBarMetrics {
 
     // --- The Mori Bloom ---
 
-    // The identity sheet's row 7: the Bloom in the menu bar, 16 px, with no
-    // text beside it. It is a mark and not a control - it takes no pointer,
-    // lights no plate and opens nothing - so the bar's leading edge says whose
-    // desktop this is without offering a button that does nothing.
+    // The identity sheet's row 7: the Bloom in the menu bar, 16 px, with no text
+    // beside it. It is the bar's leading control - the cell that opens the session
+    // menu, which is where an account's commands have lived since 1.2 shipped them
+    // behind the avatar there. The avatar is gone and the Bloom is in its place, so
+    // the bar's leading edge both says whose desktop this is and answers a click.
     static constexpr double kBrandIconSize = kIconSize;
-    // The Bloom takes the cell any other single mark in the bar takes, so the
-    // bar's rhythm runs on from the edge with no special case - and, like every
-    // other mark, its ink is centred in that cell, which puts it exactly one
-    // edge margin from the window edge because kItemGap and kEdgeMargin are the
-    // same 12. It is a mark rather than an item, so the cell is never lit; the
-    // width is a whole number of device pixels at every scale Mori offers.
+    // The Bloom takes the cell any other single mark in the bar takes. Two things
+    // follow from that and both matter: the bar's rhythm runs on from the edge with
+    // no special case, and because the cell is square about its ink the mark sits
+    // exactly one edge margin from the window's edge - (40 - 16) / 2 = 12 - which is
+    // where the identity sheet puts it. Equal insets also centre the plate in the
+    // cell, so a lit Bloom is inset from the window edge by the plate's own margin
+    // rather than hanging off it.
     static constexpr double brandCellWidth() { return markCellWidth(); }
+
+    // --- The corner radius ---
+
+    // Settings ▸ Menu offers one number for the bar's own corners, the plates its
+    // items light, and the menus and panels that hang from it. The slider runs
+    // this wide: below the minimum a corner is square, which is a look some
+    // people want; above the maximum a 32 px band and a 24 px plate are rounder
+    // than they can be, so the extra is a number that does nothing.
+    static constexpr int kMinCornerRadius = 0;
+    static constexpr int kMaxCornerRadius = 20;
+
+    // What a setting outside the slider's range is pulled to. A number read from
+    // shell.conf is clamped rather than dropped: another program may have written
+    // the file, and a bar that refuses to draw is worse than a bar that draws the
+    // nearest thing it was asked for. Whole logical pixels, because a corner that
+    // lands between device pixels is soft in a way no one chose.
+    static int clampCornerRadius(int radius)
+    {
+        return std::clamp(radius, kMinCornerRadius, kMaxCornerRadius);
+    }
+    // A surface cannot be rounder than half its narrower side: past that the
+    // corners meet and the drawn shape stops following the number. Both the fill
+    // and the blur are asked for this, so a plate and its blurred lens agree. The
+    // setting's own range is applied first, so a number from another program fits
+    // the surface it lands on rather than swallowing it whole.
+    static double fittedRadius(double radius, double shorterSide)
+    {
+        return std::min(double(clampCornerRadius(int(std::lround(radius)))), std::max(0.0, shorterSide) / 2.0);
+    }
 
     // --- The plate ---
 
@@ -176,8 +204,79 @@ struct MenuBarMetrics {
     // --- The ground ---
 
     // How much of the wallpaper's mean colour the bar keeps when its background
-    // is shown. 0.6 as shipped.
+    // is shown. 0.6 as shipped, when the band was a flat veil and nothing else
+    // stood between the ink and the wallpaper; see kGlassVeilAlpha.
     static constexpr double kFillAlpha = 0.6;
+    // Whether a bar that was never configured shows its band at all. 1.2 and 1.3
+    // left this off by default and drew only the plates over the bare wallpaper.
+    // 1.4's bar is a strip of glass, so an unset value now says on: the toggle is
+    // still honoured when someone wrote it, and a shell.conf that says off keeps
+    // the row of plates it always had - a lens per lit plate instead of a band,
+    // which is the same material at a different size.
+    static constexpr bool kDefaultBackgroundShown = true;
+    // What the band's own veil is when the band is glass. The shipped 0.6 was the
+    // band's only opacifier; a lens already darkens what it bends and the tint
+    // below is the band's colour, so a veil at 0.6 over both would leave the
+    // wallpaper nothing to show through. The number is the difference between the
+    // two alphas the shipped bar itself used for its translucent ink - the plate at
+    // 51/255 over a dark ground and the text shadow at 36/255 - kept as a share of
+    // the veil it replaces: 0.6 * (36 / 51) rounds here. It is still enough for
+    // BarBackdrop::prefersWhite() to judge the ink against a colour the band owns
+    // rather than against raw wallpaper, which is what that veil was for.
+    static constexpr double kGlassVeilAlpha = 0.42;
+
+    // --- The liquid glass ---
+
+    // The band and the plates are one material at two sizes. There is no design
+    // sheet for Mori, so every number below is taken from a material the shell
+    // already ships rather than invented, and named here so the bar's two surfaces
+    // and anything reading them agree:
+    //
+    //   the frost   - popupGlass(), what every menu and panel hanging off this bar
+    //                 is already drawn with (shell_data.cpp). A bar frosted
+    //                 differently from its own menus reads as two objects.
+    //   the lens    - fishuiGlass(), the shell's built-in surface profile.
+    //   the tint    - the dock's own default material (dock_window.cpp), because
+    //                 the bar and the dock are the two strips of glass over the
+    //                 same wallpaper and must read as one system.
+    //
+    // The frost.
+    static constexpr double kGlassBlurSigma = 6;
+    static constexpr double kGlassDisplacement = 20;
+    static constexpr double kGlassChroma = 0.03;
+    static constexpr double kGlassSaturation = 1.2;
+    // The lens, as the shell builds it: an ellipse of superellipse exponent 2.5,
+    // 14 wide and 16 deep, bending with index 1.7. A bevel past half the shorter
+    // side of the surface stops meaning anything, so a 32 px band keeps 14 and the
+    // 24 px plate is cut to 12; both stay under the renderer's own limit of four
+    // times local compression, past which the lip smears into a second outline.
+    static constexpr double kGlassBevel = 14;
+    static constexpr double kGlassDepth = 16;
+    // A hairline along the glass's edge - half the strength the dock asks for,
+    // because the band is 32 px tall and a full rim on a strip that short reads as
+    // an outline rather than as an edge that catches light.
+    static constexpr double kGlassRim = 0.5;
+    // The tint, premultiplied, as the dock's material lands at its default glass
+    // tint: dark ground 0.110 grey at 0.29, light ground the dock's 0.150 over
+    // 0.25 = 0.60 grey at 0.25.
+    static constexpr double kDarkTintValue = 0.110;
+    static constexpr double kDarkTintAlpha = 0.29;
+    static constexpr double kLightTintValue = 0.60;
+    static constexpr double kLightTintAlpha = 0.25;
+    // How far past its lens the glass samples, so a band whose top edge is the
+    // screen's own edge bends what lies beside it rather than what lies above it -
+    // there is nothing above it. The dock extends its blur by the same reasoning.
+    static double glassSampleReach(double bevel)
+    {
+        return std::max(0.0, bevel) + 2.0;
+    }
+    // A surface cannot bend past half of itself; both the fill and the lens are
+    // asked for this so a band and the plate inside it agree with each other.
+    static double fittedBevel(double bevel, double shorterSide)
+    {
+        return std::min(bevel, std::max(0.0, shorterSide) / 2.0);
+    }
+
     // The grounds the bar falls back on, named rather than repeated: the two
     // opaque ones for when the compositor cannot blur what is behind the bar,
     // and the two theme ones for when there is nothing behind it at all. The

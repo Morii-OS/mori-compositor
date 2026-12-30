@@ -23,6 +23,10 @@ public:
     bool isEnabled() const { return m_enabled; }
     void setValue(int value);
 
+    // For the bar's tests: what the service would report, without a service to report
+    // it. Nothing in a session calls this.
+    void setReportedForTesting(int value, bool enabled);
+
     base::Signal<> valueChanged;
     base::Signal<> enabledChanged;
 

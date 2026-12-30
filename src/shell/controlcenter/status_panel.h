@@ -38,8 +38,6 @@ inline constexpr double kRowInset = 6;
 inline constexpr double kRowMargin = kHorizontalPadding - kRowInset;
 inline constexpr double kBottomPadding = kContentPadding - kRowInset;
 inline constexpr double kBackgroundMargin = kBottomPadding;
-inline constexpr double kWindowRadius = 16;
-inline constexpr double kBackgroundRadius = kWindowRadius - kBackgroundMargin;
 inline constexpr double kHeaderHeight = 28;
 inline constexpr double kSectionSpacing = 8;
 inline constexpr double kSeparatorSpacing = 12;
@@ -50,6 +48,12 @@ inline constexpr double kListSpacing = 2;
 inline constexpr double kMinimumRowHeight = 36;
 inline constexpr double kBadgeInset = (kMinimumRowHeight - kBadgeSize) / 2;
 inline constexpr int kDemiBold = 600;
+
+// The status panel's own corner, and the rows' corner one margin inside it. The panel
+// is a surface the shell floats over the desktop, so it takes the scale's panel step;
+// a look that rounds the Control Center rounds this with it, because both ask
+// componentRadius() for the same component.
+double backgroundRadius();
 
 double descent(const ui::Label *label);
 double windowScale(const ui::View *view);
@@ -174,7 +178,7 @@ private:
     ui::View *m_accessory = nullptr;
     SettingsLink *m_link;
     std::string m_settingsPage;
-    double m_rowRadius = status_panel::kBackgroundRadius;
+    double m_rowRadius = status_panel::backgroundRadius();
     bool m_separate = false;
     double m_maximumHeight = 0;
     double m_shownBottom = 0;
@@ -327,6 +331,10 @@ private:
     std::vector<PanelRow *> m_rows;
     std::vector<std::string> m_profiles;
 };
+
+// What power-profile-<name> is called in the desktop's own words; empty for a profile it does
+// not know. The battery's tile and its page say the same thing about the same mode.
+std::string powerProfileName(const std::string &profile);
 
 } // namespace cutefish::shell
 

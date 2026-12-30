@@ -91,7 +91,10 @@ protected:
 
     void paint(ui::Painter &painter) override
     {
-        painter.drawRoundedRect(localRect(), {20, 0, ui::Corners::Circular}, ui::Color {0, 0, 0, 255}.withAlpha(0.55));
+        // The scale's card step: the badge is a plate with a number on it, the same kind
+        // of corner as everything else drawn over the desktop.
+        painter.drawRoundedRect(localRect(), {ui::Theme::current().bigRadius, 0, ui::Corners::Circular},
+                                ui::Color {0, 0, 0, 255}.withAlpha(0.55));
     }
 
 private:

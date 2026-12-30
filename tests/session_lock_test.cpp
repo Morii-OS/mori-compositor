@@ -1092,4 +1092,102 @@ TEST_F(SessionLockTest, TheLoginScreenIsCoveredFromItsFirstFrame)
     EXPECT_EQ(1, greeterScene.sample(now, 16).backdrop);
 }
 
+// A transition that will not end has to say what it is still looking for. Unlock latency is
+// otherwise invisible: the session simply stays blocked, and the only clue is a screen that has
+// not come back.
+TEST_F(SessionLockTest, ATransitionThatOverstaysNamesTheOutputsItWaitsFor)
+{
+    secure.setOutputs({{kPrimaryName, kPrimary}, {kSecondaryName, kSecondary}});
+    ASSERT_TRUE(controller.requestLock());
+    EXPECT_EQ(controller.outstandingOutputs(),
+              (std::vector<std::string> {kPrimaryName, kSecondaryName}));
+    controller.notifyOutputPresented(kPrimaryName);
+    ASSERT_EQ(SessionState::Locking, controller.state());
+    EXPECT_EQ(controller.outstandingOutputs(), (std::vector<std::string> {kSecondaryName}));
+    EXPECT_FALSE(controller.stalled());
+
+    test::runFor(std::chrono::milliseconds(int(session::SessionController::kStallWarning.count()) + 250));
+    EXPECT_TRUE(controller.stalled());
+    EXPECT_EQ(controller.stalledOn(), (std::vector<std::string> {kSecondaryName}));
+    // Being told is not being shown: the wait ends when the frame has been presented, and
+    // nothing about a slow one is papered over here.
+    ASSERT_EQ(SessionState::Locking, controller.state());
+
+    controller.notifyOutputPresented(kSecondaryName);
+    ASSERT_EQ(SessionState::Locked, controller.state());
+    EXPECT_FALSE(controller.stalled());
+    EXPECT_TRUE(controller.stalledOn().empty());
+    EXPECT_GE(controller.lastTransitionMs(), double(session::SessionController::kStallWarning.count()));
+    EXPECT_LT(controller.lastTransitionMs(), 10000.0);
+    EXPECT_TRUE(controller.outstandingOutputs().empty());
+}
+
+// The measured wait is the gap between the two states, for an unlock as for a lock.
+TEST_F(SessionLockTest, AnUnlockIsMeasuredFromTheMomentItWasAskedFor)
+{
+    EXPECT_LT(controller.lastTransitionMs(), 0);
+    lockFully();
+    ASSERT_TRUE(controller.requestUnlock());
+    ASSERT_EQ(SessionState::Unlocking, controller.state());
+    EXPECT_GE(controller.lastTransitionMs(), 0);
+    controller.notifyFramePresented();
+    ASSERT_EQ(SessionState::Active, controller.state());
+    EXPECT_LT(controller.lastTransitionMs(), 1000.0);
+}
+
+namespace {
+
+// What whoever watches the displays does for one that shows nothing: it reports it, which can
+// end a transition from inside the state change that armed it.
+class QuietReporter : public session::SessionObserver
+{
+public:
+    void onSessionStateChanged(session::SessionState) override
+    {
+        if (controller)
+            controller->notifyFramePresented();
+    }
+
+    session::SessionController *controller = nullptr;
+};
+
+class StateRecorder : public session::SessionObserver
+{
+public:
+    void onSessionStateChanged(session::SessionState state) override { states.push_back(state); }
+
+    std::vector<session::SessionState> states;
+};
+
+} // namespace
+
+// A transition completed halfway through announcing itself must not skip the observers that have
+// not been told yet: each one is told where the session was put and then where it ended up, in
+// that order, or a lock screen is torn down before it was ever asked to appear.
+TEST_F(SessionLockTest, ATransitionFinishedMidAnnouncementStillTellsEveryoneInOrder)
+{
+    QuietReporter reporter;
+    StateRecorder seen;
+    reporter.controller = &controller;
+    controller.addObserver(&reporter);
+    controller.addObserver(&seen);
+    // addObserver tells the newcomer where the session is now, once each.
+    ASSERT_EQ((std::vector<session::SessionState> {SessionState::Active}), seen.states);
+    seen.states.clear();
+
+    ASSERT_TRUE(controller.requestLock());
+    EXPECT_EQ((std::vector<session::SessionState> {SessionState::Locking, SessionState::Locked}),
+              seen.states);
+    ASSERT_EQ(SessionState::Locked, controller.state());
+
+    seen.states.clear();
+    ASSERT_TRUE(controller.requestUnlock());
+    EXPECT_EQ((std::vector<session::SessionState> {SessionState::Unlocking, SessionState::Active}),
+              seen.states);
+    ASSERT_EQ(SessionState::Active, controller.state());
+
+    controller.removeObserver(&reporter);
+    controller.removeObserver(&seen);
+}
+
 } // namespace

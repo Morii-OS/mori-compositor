@@ -114,6 +114,36 @@ protected:
 
     DockModel &model() { return dock->applications(); }
 
+    // What the window manager does to a window once the shell has asked for it,
+    // so that the next click reads a state the test did not simply assume.
+    void landActivation(uint64_t id)
+    {
+        windows.change(id, [](shell::TaskWindow &w) {
+            w.hidden = false;
+            w.minimized = false;
+        }, shell::kStateChange);
+        windows.setActive(id);
+    }
+
+    void landMinimize(uint64_t id)
+    {
+        windows.change(id, [](shell::TaskWindow &w) { w.minimized = true; }, shell::kStateChange);
+        if (windows.activeWindow() == id)
+            windows.setActive(0);
+    }
+
+    // A click plus the state the window manager would have left behind.
+    void clickAndLand(const std::string &id)
+    {
+        model().clicked(id);
+        const std::string &request = windows.requests.back();
+        const uint64_t window = std::stoull(request.substr(request.find(' ') + 1));
+        if (request.rfind("minimize ", 0) == 0)
+            landMinimize(window);
+        else if (request.rfind("activate ", 0) == 0)
+            landActivation(window);
+    }
+
     std::vector<std::string> ids()
     {
         std::vector<std::string> list;
@@ -266,10 +296,10 @@ TEST_F(DockTest, FollowsRunningApplications)
     EXPECT_TRUE(model().at(1).isActive);
 
     windows.requests.clear();
-    model().clicked("files");
-    model().clicked("files");
-    EXPECT_EQ(windows.requests,
-              (std::vector<std::string>{"activate " + std::to_string(first), "activate " + std::to_string(second)}));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests, (std::vector<std::string>{"minimize " + std::to_string(second)}));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(first));
 
     windows.change(first, [](shell::TaskWindow &w) { w.hidden = true; }, shell::kStateChange);
     windows.requests.clear();
@@ -281,6 +311,105 @@ TEST_F(DockTest, FollowsRunningApplications)
     windows.remove(second);
     EXPECT_EQ(ids(), (std::vector<std::string>{DockModel::kLaunchpadId, "files"}));
     EXPECT_TRUE(model().at(1).windows.empty());
+}
+
+TEST_F(DockTest, AClickOnTheWindowInTheDocumentTakesItAway)
+{
+    start("[Dock]\nPinned=files, editor\n");
+    const uint64_t files = open("files", "Home");
+    const uint64_t editor = open("editor", "Note");
+    windows.setActive(files);
+    windows.requests.clear();
+
+    model().clicked("files");
+    EXPECT_EQ(windows.requests, (std::vector<std::string>{"minimize " + std::to_string(files)}));
+
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(files));
+    EXPECT_TRUE(windows.window(files)->minimized);
+    EXPECT_FALSE(windows.window(editor)->minimized);
+
+    model().clicked("editor");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(editor));
+}
+
+TEST_F(DockTest, AClickOnABuriedWindowBringsItBack)
+{
+    start("[Dock]\nPinned=files\n");
+    const uint64_t minimized = open("files", "Home");
+    windows.setActive(minimized);
+    clickAndLand("files");
+    EXPECT_TRUE(windows.window(minimized)->minimized);
+    windows.requests.clear();
+
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(minimized));
+    EXPECT_FALSE(windows.window(minimized)->minimized);
+    EXPECT_EQ(windows.activeWindow(), minimized);
+
+    // Hidden by the application menu rather than minimized.
+    model().clicked("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(minimized));
+    windows.change(minimized, [](shell::TaskWindow &w) {
+        w.minimized = false;
+        w.hidden = true;
+    }, shell::kStateChange);
+    windows.setActive(0);
+    windows.requests.clear();
+
+    model().clicked("files");
+    EXPECT_EQ(windows.requests.front(), "unhide " + std::to_string(minimized));
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(minimized));
+}
+
+TEST_F(DockTest, TheClickWalksEveryWindowOfAnApplication)
+{
+    start("[Dock]\nPinned=files\n");
+    const uint64_t first = open("files", "Home");
+    const uint64_t second = open("files", "Docs");
+    const uint64_t third = open("files", "Src");
+    windows.setActive(first);
+
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(first));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(second));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(second));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(third));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(third));
+
+    // Nothing of it is on screen now, so the clicks restore one after another.
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(first));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(first));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(second));
+}
+
+TEST_F(DockTest, AClickNeverInventsAWindowState)
+{
+    start("[Dock]\nPinned=files\n");
+    const uint64_t window = open("files", "Home");
+
+    // Not in front, not buried: the click only brings it forward.
+    windows.requests.clear();
+    model().clicked("files");
+    EXPECT_EQ(windows.requests, (std::vector<std::string>{"activate " + std::to_string(window)}));
+    EXPECT_FALSE(windows.window(window)->minimized);
+
+    // A window gone from the list leaves nothing to minimize: the click launches.
+    windows.remove(window);
+    ASSERT_TRUE(test::runUntil([&] { return model().at(1).windows.empty(); }));
+    windows.requests.clear();
+    runtime.launched.clear();
+    model().clicked("files");
+    EXPECT_TRUE(windows.requests.empty());
+    ASSERT_TRUE(test::runUntil([&] { return !runtime.launched.empty(); }));
+    EXPECT_EQ(runtime.launched.back(), "files");
 }
 
 TEST_F(DockTest, KeepsApplicationsThatRunWithoutWindows)
@@ -844,5 +973,233 @@ TEST(DockMetricsTest, TheDefaultBackgroundReproducesTheIconDerivedDock)
         EXPECT_EQ(legacy.lengthPadding, current.lengthPadding) << "icon size " << iconSize;
         EXPECT_EQ(legacy.iconGap, current.iconGap) << "icon size " << iconSize;
         EXPECT_EQ(legacy.length(4), current.length(4)) << "icon size " << iconSize;
+    }
+}
+
+// ---------------------------------------------------------------- P7: spacing
+
+// The gap between icons is its own number with its own range. It is stored in pixels
+// rather than as a share of the icon size, which is what makes it a second control
+// instead of a restatement of the first, and a file written before it existed is given
+// the gap that file's icons already drew.
+TEST_F(DockTest, TheIconSpacingIsItsOwnNumber)
+{
+    start("[Dock]\nPinned=files\nIconSize=54\n");
+    shell::waitForFileThread();
+    // No key, no number of its own. The gap is still the icon size's to decide, and writing a
+    // migrated number here would be the shell choosing a spacing nobody asked for.
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
+    base::Settings untouched(directory.filePath("shell.conf"));
+    EXPECT_FALSE(untouched.contains("Dock/IconSpacing"));
+
+    // Inherited is a state the controls can be put back into, and it survives a restart.
+    dock->settings().setIconSpacing(24);
+    dock->settings().setIconSpacing(shell::DockMetrics::kInheritedIconSpacing);
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing,
+              base::Settings(directory.filePath("shell.conf")).intValue("Dock/IconSpacing", -999));
+    start("[Dock]\nPinned=files\nIconSize=54\nIconSpacing=-1\n");
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
+
+    start("[Dock]\nPinned=files\nIconSize=54\nIconSpacing=999\n");
+    EXPECT_EQ(shell::DockSettings::kLargestIconSpacing, dock->settings().iconSpacing());
+    // A negative number in the file is the inherited spacing, not the tightest one.
+    start("[Dock]\nPinned=files\nIconSize=54\nIconSpacing=-4\n");
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
+
+    dock->settings().setIconSpacing(1000);
+    EXPECT_EQ(shell::DockSettings::kLargestIconSpacing, dock->settings().iconSpacing());
+    dock->settings().setIconSpacing(-10);
+    EXPECT_EQ(shell::DockMetrics::kInheritedIconSpacing, dock->settings().iconSpacing());
+    dock->settings().setIconSpacing(0);
+    EXPECT_EQ(0, dock->settings().iconSpacing());
+
+    int spacingChanges = 0;
+    const base::Subscription watched =
+            dock->settings().iconSpacingChanged.connect([&] { ++spacingChanges; });
+    dock->settings().setIconSpacing(24);
+    EXPECT_EQ(1, spacingChanges);
+    dock->settings().setIconSpacing(24);
+    EXPECT_EQ(1, spacingChanges) << "setting the number it already holds says nothing new";
+
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_EQ(24, saved.intValue("Dock/IconSpacing", -1));
+    EXPECT_EQ(54, saved.intValue("Dock/IconSize", -1)) << "the spacing writes its own key only";
+}
+
+// The distance from the screen edge used to be a key no front end could reach, stored at
+// twice the gap it drew. Reading it back as half is what keeps an upgrade's dock from
+// jumping 5 px on the way to becoming a setting.
+TEST_F(DockTest, TheEdgeSpacingIsItsOwnNumber)
+{
+    start("[Dock]\nPinned=files\nEdgeMargins=10\n");
+    EXPECT_EQ(5, dock->settings().edgeSpacing());
+    shell::waitForFileThread();
+    base::Settings migrated(directory.filePath("shell.conf"));
+    EXPECT_EQ(5, migrated.intValue("Dock/EdgeSpacing", -1));
+
+    // A file that already names the setting keeps it, whatever the old key says.
+    start("[Dock]\nPinned=files\nEdgeMargins=10\nEdgeSpacing=22\n");
+    EXPECT_EQ(22, dock->settings().edgeSpacing());
+
+    start("[Dock]\nPinned=files\nEdgeSpacing=9999\n");
+    EXPECT_EQ(shell::DockSettings::kLargestEdgeSpacing, dock->settings().edgeSpacing());
+    start("[Dock]\nPinned=files\nEdgeSpacing=-3\n");
+    EXPECT_EQ(shell::DockSettings::kSmallestEdgeSpacing, dock->settings().edgeSpacing());
+
+    dock->settings().setEdgeSpacing(0);
+    EXPECT_EQ(0, dock->settings().edgeSpacing());
+    int edgeChanges = 0;
+    const base::Subscription watched =
+            dock->settings().edgeSpacingChanged.connect([&] { ++edgeChanges; });
+    dock->settings().setEdgeSpacing(18);
+    EXPECT_EQ(1, edgeChanges);
+    dock->settings().setEdgeSpacing(18);
+    EXPECT_EQ(1, edgeChanges);
+
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_EQ(18, saved.intValue("Dock/EdgeSpacing", -1));
+    EXPECT_EQ(10, saved.intValue("Dock/EdgeMargins", -1)) << "the old key is left as it was found";
+}
+
+// Four controls, four keys. Driving one over the dock's own service moves its number and
+// nothing else, which is the whole claim that they are independent.
+TEST_F(DockTest, TheFourGeometryControlsDoNotReachIntoEachOther)
+{
+    start("[Dock]\nPinned=files\nIconSize=54\nBackgroundSize=86\nIconSpacing=16\nEdgeSpacing=5\n");
+    ASSERT_TRUE(dock->registerService());
+
+    test::DBusTestClient client;
+    const auto drive = [&](const char *method, int32_t value) {
+        client.call("org.cutefish.Dock", "/Dock", "org.cutefish.Dock", method, value);
+    };
+
+    drive("setIconSize", 70);
+    EXPECT_EQ(70, dock->settings().iconSize());
+    EXPECT_EQ(86, dock->settings().backgroundSize());
+    EXPECT_EQ(16, dock->settings().iconSpacing());
+    EXPECT_EQ(5, dock->settings().edgeSpacing());
+
+    drive("setBackgroundSize", 120);
+    EXPECT_EQ(70, dock->settings().iconSize());
+    EXPECT_EQ(120, dock->settings().backgroundSize());
+    EXPECT_EQ(16, dock->settings().iconSpacing());
+    EXPECT_EQ(5, dock->settings().edgeSpacing());
+
+    drive("setIconSpacing", 30);
+    EXPECT_EQ(70, dock->settings().iconSize());
+    EXPECT_EQ(120, dock->settings().backgroundSize());
+    EXPECT_EQ(30, dock->settings().iconSpacing());
+    EXPECT_EQ(5, dock->settings().edgeSpacing());
+
+    drive("setEdgeSpacing", 0);
+    EXPECT_EQ(70, dock->settings().iconSize());
+    EXPECT_EQ(120, dock->settings().backgroundSize());
+    EXPECT_EQ(30, dock->settings().iconSpacing());
+    EXPECT_EQ(0, dock->settings().edgeSpacing());
+
+    const std::string xml = client.introspect("org.cutefish.Dock", "/Dock");
+    EXPECT_NE(xml.find("setIconSpacing"), std::string::npos);
+    EXPECT_NE(xml.find("setEdgeSpacing"), std::string::npos);
+
+    test::runFor(std::chrono::milliseconds(400));
+    shell::waitForFileThread();
+    base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_EQ(70, saved.intValue("Dock/IconSize", -1));
+    EXPECT_EQ(120, saved.intValue("Dock/BackgroundSize", -1));
+    EXPECT_EQ(30, saved.intValue("Dock/IconSpacing", -1));
+    EXPECT_EQ(0, saved.intValue("Dock/EdgeSpacing", -1));
+}
+
+// A spacing control that also resized the icons, or thickened the container, would not be
+// a spacing control. Across the whole range the icons, the dots and the container stay
+// where the other two settings put them, and only the row gets longer.
+TEST(DockMetricsTest, IconSpacingsMoveNothingButTheSpaceBetweenIcons)
+{
+    const int iconSize = 64;
+    const int background = 200;
+    const shell::DockMetrics first = shell::DockMetrics::forSizes(iconSize, background, 0);
+    for (int spacing = shell::DockMetrics::kSmallestIconSpacing;
+         spacing <= shell::DockMetrics::kLargestIconSpacing; ++spacing) {
+        const shell::DockMetrics metrics = shell::DockMetrics::forSizes(iconSize, background, spacing);
+        EXPECT_EQ(iconSize, metrics.iconSize) << "spacing " << spacing;
+        EXPECT_EQ(background, metrics.thickness()) << "spacing " << spacing;
+        EXPECT_EQ(first.dotSize, metrics.dotSize) << "spacing " << spacing;
+        EXPECT_EQ(first.dotGap, metrics.dotGap) << "spacing " << spacing;
+        EXPECT_EQ(first.edgePadding, metrics.edgePadding) << "spacing " << spacing;
+        EXPECT_EQ(first.outerPadding, metrics.outerPadding) << "spacing " << spacing;
+        EXPECT_EQ(first.lengthPadding, metrics.lengthPadding) << "spacing " << spacing;
+        EXPECT_EQ(spacing, metrics.iconGap) << "spacing " << spacing;
+        EXPECT_EQ(iconSize + spacing, metrics.pitch()) << "spacing " << spacing;
+        // Four icons: three gaps.
+        EXPECT_EQ(2 * first.lengthPadding + 4 * iconSize + 3 * spacing, metrics.length(4))
+                << "spacing " << spacing;
+    }
+}
+
+// Every combination the four controls can name, drawn. Nothing may clip an icon, vanish,
+// or measure zero, and the container's floor has to hold at the corners of the ranges -
+// largest icons, thinnest container, widest and narrowest spacing - as much as in between.
+TEST(DockMetricsTest, EveryCombinationOfTheFourControlsDrawsADockThatHoldsItsIcons)
+{
+    const int icons[] = {shell::DockMetrics::kSmallestIconSize, shell::DockMetrics::kBaseIconSize,
+                         shell::DockMetrics::kLargestIconSize};
+    const int backgrounds[] = {shell::DockMetrics::kSmallestBackgroundSize,
+                               shell::DockMetrics::kBaseBackgroundSize,
+                               shell::DockSettings::kLargestBackgroundSize};
+    const int spacings[] = {shell::DockMetrics::kSmallestIconSpacing, shell::DockMetrics::kBaseIconSpacing,
+                            shell::DockMetrics::kLargestIconSpacing};
+
+    for (const int iconSize : icons) {
+        for (const int background : backgrounds) {
+            for (const int spacing : spacings) {
+                const std::string where = "icon " + std::to_string(iconSize) + " background "
+                        + std::to_string(background) + " spacing " + std::to_string(spacing);
+                const shell::DockMetrics metrics =
+                        shell::DockMetrics::forSizes(iconSize, background, spacing);
+                EXPECT_EQ(iconSize, metrics.iconSize) << where;
+                EXPECT_EQ(spacing, metrics.iconGap) << where;
+                // Never thinner than the row needs, so no icon or running dot is clipped.
+                EXPECT_GE(metrics.thickness(), shell::DockMetrics::minimumBackgroundSize(iconSize))
+                        << where;
+                EXPECT_GE(metrics.edgePadding, shell::DockMetrics::kMinimumBackgroundPadding) << where;
+                EXPECT_GE(metrics.outerPadding, shell::DockMetrics::kMinimumBackgroundPadding) << where;
+                EXPECT_GE(metrics.thickness(), background - shell::DockMetrics::minimumBackgroundSize(iconSize)
+                        + shell::DockMetrics::minimumBackgroundSize(iconSize)) << where;
+                EXPECT_GT(metrics.pitch(), 0) << where;
+                EXPECT_GT(metrics.lengthPadding, 0) << where;
+                EXPECT_GT(metrics.dotSize, 0) << where;
+                EXPECT_GT(metrics.length(1), metrics.iconSize) << where;
+                // An empty dock and a full one both have room at their ends.
+                EXPECT_GT(metrics.endRoom(), 0) << where;
+                EXPECT_GT(metrics.length(20), metrics.length(1)) << where;
+            }
+        }
+    }
+}
+
+// The inherited spacing is the point of the migration: for every icon size the control can
+// name, a dock that never chose a spacing draws exactly the dock it drew before the setting
+// existed.
+TEST(DockMetricsTest, TheDefaultSpacingReproducesTheIconDerivedDock)
+{
+    for (int iconSize = 8; iconSize <= 220; ++iconSize) {
+        const shell::DockMetrics legacy = shell::DockMetrics::forIconSize(iconSize);
+        const shell::DockMetrics current = shell::DockMetrics::forSizes(
+                iconSize, shell::DockMetrics::defaultBackgroundSize(iconSize));
+        EXPECT_EQ(legacy.iconGap, current.iconGap) << "icon size " << iconSize;
+        EXPECT_EQ(legacy.length(6), current.length(6)) << "icon size " << iconSize;
+        EXPECT_EQ(legacy.pitch(), current.pitch()) << "icon size " << iconSize;
+        // Asking for the inherited number explicitly is the same as not asking.
+        const shell::DockMetrics asked = shell::DockMetrics::forSizes(
+                iconSize, shell::DockMetrics::defaultBackgroundSize(iconSize),
+                shell::DockMetrics::kInheritedIconSpacing);
+        EXPECT_TRUE(asked == current) << "icon size " << iconSize;
     }
 }

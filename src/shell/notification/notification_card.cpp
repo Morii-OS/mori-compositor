@@ -257,7 +257,7 @@ NotificationCard::NotificationCard(ui::Window *window)
     m_fileIcon = addChild<ui::ImageView>();
     m_fileIcon->setFillMode(ui::ImageView::FillMode::PreserveAspectCrop);
     m_fileIcon->setSourceSize({kIconSize, kIconSize});
-    m_fileIcon->setCornerRadius(9);
+    m_fileIcon->setCornerRadius(ui::Theme::current().smallRadius);
     m_fileIcon->setRendering(ui::ImageView::Rendering::MaskedLayer);
     m_fileIcon->setVisible(false);
 
@@ -277,7 +277,7 @@ NotificationCard::NotificationCard(ui::Window *window)
     m_thumbnail = addChild<ui::ImageView>();
     m_thumbnail->setFillMode(ui::ImageView::FillMode::PreserveAspectCrop);
     m_thumbnail->setSourceSize({kThumbnailSize, kThumbnailSize});
-    m_thumbnail->setCornerRadius(9);
+    m_thumbnail->setCornerRadius(ui::Theme::current().smallRadius);
     m_thumbnail->setRendering(ui::ImageView::Rendering::MaskedLayer);
     m_thumbnail->setVisible(false);
     m_thumbnail->onStatusChanged = [this](ui::ImageView::Status status) {
@@ -674,16 +674,19 @@ void NotificationCard::paint(ui::Painter &painter)
     const Geometry g = computeGeometry(geometry().width);
 
     if (showsThumbnail() && !m_thumbnailReady) {
+        // The placeholder is where the thumbnail will be, so it is as round as the
+        // thumbnail it stands in for.
         painter.drawRoundedRect({g.thumbnailX, g.thumbnailY, kThumbnailSize, kThumbnailSize},
-                                {9, 0, ui::Corners::Circular}, controlTint(0));
+                                {ui::Theme::current().smallRadius, 0, ui::Corners::Circular}, controlTint(0));
     }
 
     if (g.progressY >= 0) {
         const ui::RectF track {g.textX, g.progressY + kProgressHeight - 4, g.bodyWidth, 4};
-        painter.drawSmoothRectangle(track, 2, controlTint(0));
+        painter.drawSmoothRectangle(track, track.height / 2, controlTint(0));
         const double fill = track.width * m_progress->value();
         if (fill > 0)
-            painter.drawSmoothRectangle({track.x, track.y, fill, track.height}, 2, ui::Theme::current().highlight);
+            painter.drawSmoothRectangle({track.x, track.y, fill, track.height}, track.height / 2,
+                                        ui::Theme::current().highlight);
     }
 }
 

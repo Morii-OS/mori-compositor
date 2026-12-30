@@ -17,6 +17,7 @@
 #include "shell/menubar/battery.h"
 #include "shell/menubar/brightness.h"
 #include "shell/menubar/gtk_settings.h"
+#include "shell/menubar/menubar_metrics.h"
 #include "shell/menubar/mpris.h"
 #include "shell/menubar/power_actions.h"
 #include "shell/menubar/status_notifier_watcher.h"
@@ -34,14 +35,30 @@ class TaskManager;
 class MenuBar
 {
 public:
-    // MenuBar/ShowWiFi, ShowBattery, ShowSound and ShowBluetooth in shell.conf;
-    // all but Bluetooth are shown by default.
+    // Which controls the bar shows. The names are what org.cutefish.MenuBar and
+    // shell.conf use; the keys keep the spellings 1.2 and 1.3 wrote, so an
+    // upgrade does not answer for a choice the user never made - ShowWiFi stays
+    // the network menu's key even though the control is now called by what it
+    // opens. Everything the 1.3 bar drew is shown by default, and so is the bell,
+    // which is the notification centre's own door. Bluetooth and the three cells
+    // 1.4 adds are not: a bar that grew cells nobody asked for on upgrade moved the
+    // cells its user was aiming at, and these are here to be chosen.
     enum class Control {
-        WiFi,
-        Battery,
+        Network,
         Sound,
+        Battery,
         Bluetooth,
+        Clock,
+        Notifications,
+        Status,
+        NetworkSpeed,
+        Brightness,
+        Theme,
     };
+
+    // One row per control, so the settings table and the enum are checked against
+    // each other where they are written.
+    static constexpr int kControlCount = 10;
 
     // `tasks` may be null.
     MenuBar(base::dbus::Connection *sessionBus, base::dbus::Connection *systemBus, TaskManager *tasks,
@@ -73,7 +90,14 @@ public:
 
     bool isControlShown(Control control) const;
     void setControlShown(Control control, bool shown);
+    // The names Settings and org.cutefish.MenuBar use. "wifi" is accepted for
+    // Control::Network, which is what the control was called until the menu it
+    // opens had a name of its own.
     static std::optional<Control> controlFromName(const std::string &name);
+    // The name a control answers to, and the settings key that remembers it.
+    static const char *controlName(Control control);
+    static const char *controlKey(Control control);
+    static bool controlShownByDefault(Control control);
 
     base::Signal<> controlsChanged;
 
@@ -84,14 +108,38 @@ public:
 
     base::Signal<> backgroundChanged;
 
-private:
-    static constexpr int kControlCount = 4;
+    // MenuBar/CornerRadius in shell.conf: the rounding of the bar's plates and of
+    // the menus and panels that hang from it. Unset, the theme's small radius,
+    // which is the number the shipped bar drew with, so an upgrade moves no
+    // pixel. Always within MenuBarMetrics' range.
+    int cornerRadius() const { return m_cornerRadius; }
+    // False while the setting is unset and the theme's own radius is used.
+    bool hasCornerRadius() const { return m_cornerRadiusSet; }
+    void setCornerRadius(int radius);
 
+    base::Signal<> radiusChanged;
+
+    // The appearance the session is in. The bar does not own it: org.cutefish
+    // .Services.Appearance does, and it is the one that writes Appearance/DarkMode
+    // - the bar only reads it and asks for a change, which is how an item stays
+    // honest when the schedule or Settings moves the appearance underneath it.
+    bool darkMode() const { return m_darkMode; }
+    void setDarkMode(bool dark);
+
+    // For the bar's tests: the appearance the service would have reported, without a
+    // service to report it. Nothing in a session calls this.
+    void setDarkModeReportedForTesting(bool dark);
+
+    base::Signal<> darkModeChanged;
+
+private:
     void reloadLanguage();
+    void followAppearance();
     void updateTimeFormat();
 
     base::dbus::Connection *m_bus;
     std::string m_settingsPath;
+    base::dbus::Proxy m_appearance;
     StatusNotifierWatcher m_watcher;
     SystemTrayModel m_tray;
     AppMenuRegistrar m_registrar;
@@ -103,12 +151,21 @@ private:
     PowerActions m_powerActions;
     std::unique_ptr<base::dbus::Object> m_object;
     base::dbus::Match m_languageChanged;
+    base::dbus::Match m_darkModeChanged;
     base::Job m_language;
     base::Job m_controlsLoad;
-    std::array<bool, kControlCount> m_controlShown {true, true, true, false};
+    base::Job m_appearanceLoad;
+    // Each control starts at controlShownByDefault(), which the file load below
+    // may still override; no default is written here as well.
+    std::array<bool, kControlCount> m_controlShown {};
     std::array<bool, kControlCount> m_controlSet {};
-    bool m_backgroundShown = false;
+    // A bar that was never configured shows its band: 1.4's menu bar is a strip of
+    // glass. See MenuBarMetrics::kDefaultBackgroundShown.
+    bool m_backgroundShown = MenuBarMetrics::kDefaultBackgroundShown;
     bool m_backgroundSet = false;
+    int m_cornerRadius = 0;
+    bool m_cornerRadiusSet = false;
+    bool m_darkMode = false;
     bool m_twentyFourTime = false;
     std::string m_timeLocale;
     std::string m_timeFormat;

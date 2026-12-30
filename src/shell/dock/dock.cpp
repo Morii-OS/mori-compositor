@@ -53,6 +53,12 @@ bool Dock::registerService()
     object->addMethod("setBackgroundSize",
                       [this](int32_t backgroundSize) { m_settings.setBackgroundSize(backgroundSize); },
                       dbus::ArgumentNames{{"backgroundSize"}, {}});
+    object->addMethod("setIconSpacing",
+                      [this](int32_t spacing) { m_settings.setIconSpacing(spacing); },
+                      dbus::ArgumentNames{{"spacing"}, {}});
+    object->addMethod("setEdgeSpacing",
+                      [this](int32_t spacing) { m_settings.setEdgeSpacing(spacing); },
+                      dbus::ArgumentNames{{"spacing"}, {}});
     object->addMethod("setVisibility",
                       [this](int32_t visibility) { m_settings.setVisibility(DockSettings::Visibility(visibility)); },
                       dbus::ArgumentNames{{"visibility"}, {}});

@@ -16,8 +16,10 @@
 #include "base/i18n.h"
 #include "base/locale.h"
 #include "cutefish/accounts/account_picture.h"
+#include "shell/menubar/bar_item.h"
 #include "ui/animation.h"
 #include "ui/application.h"
+#include "ui/branding.h"
 #include "ui/image_view.h"
 #include "ui/label.h"
 #include "ui/painter.h"
@@ -1308,6 +1310,18 @@ AuthScreen::AuthScreen(ui::Window *window, AuthController *controller)
     m_time->setName("time");
     m_time->setLetterSpacing(kTimeLetterSpacing);
 
+    // The identity sheet's row 6: the Bloom on the screen that says whose machine
+    // this is before anyone is logged in. The symbolic master rather than the tone
+    // one, for the same reason render.py gives for the password prompt's lock: at
+    // prompt size over a dimmed photograph the measured fold reads as dirt, and a
+    // screen that is asking something of you wants one flat weight. It comes from the
+    // same call the desktop bar and the About page use, so a theme change or a new
+    // wallpaper reaches this screen and those at the same moment. Added before the
+    // column and the picker, so both draw over it.
+    m_mark = addChild<shell::BarIcon>();
+    m_mark->setName("mori-bloom");
+    updateMarkSource();
+
     m_pod = addChild<ui::ColumnLayout>();
     m_pod->setSpacing(18);
     // The lists are added after the column, so they open over everything in it.
@@ -1455,6 +1469,20 @@ AuthScreen::AuthScreen(ui::Window *window, AuthController *controller)
 AuthScreen::~AuthScreen()
 {
     m_window->onPointerPressed = nullptr;
+}
+
+void AuthScreen::setLightContents(bool light)
+{
+    if (light == m_lightContents)
+        return;
+    m_lightContents = light;
+    updateMarkSource();
+}
+
+void AuthScreen::updateMarkSource()
+{
+    m_markSource = ui::branding::markFile(m_lightContents, ui::branding::Variant::Symbolic);
+    m_mark->setSource(m_markSource);
 }
 
 void AuthScreen::retranslate()
@@ -1625,6 +1653,22 @@ void AuthScreen::layout()
     const ui::SizeF grid = m_picker->sizeFor(width - 48);
     const double gridTop = std::min(height - 64 - podHeight - UserTile::kHalo, height - 64 - grid.height);
     m_picker->setGeometry({centeredStart(width, grid.width), gridTop, grid.width, grid.height});
+
+    // The Bloom takes the room the screen leaves between the clock and what hangs
+    // below it, at the 128 px the identity sheet specifies. It is hidden rather than
+    // shrunk when there is none: a mark cut in half or crowded against the password
+    // field says less than no mark at all, and the sheet's own minimum for the
+    // symbolic mark is 22 px of *its* size, not a licence to squash this one.
+    constexpr double kMarkSize = 128;
+    const double bandTop = m_time->geometry().y + m_time->geometry().height + 24;
+    double bandBottom = m_pod->geometry().y - 12;
+    if (m_pickerOpen)
+        bandBottom = std::min(bandBottom, gridTop - UserTile::kHalo - 12);
+    const bool fits = bandBottom - bandTop >= kMarkSize;
+    m_mark->setVisible(fits);
+    if (fits)
+        m_mark->setGeometry({centeredStart(width, kMarkSize),
+                             bandTop + (bandBottom - bandTop - kMarkSize) / 2.0, kMarkSize, kMarkSize});
 }
 
 void AuthScreen::childrenLaidOut()

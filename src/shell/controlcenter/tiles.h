@@ -294,6 +294,61 @@ private:
 
 std::string deviceUsageText(const DeviceUser &user);
 
+// The session's own actions. A button is drawn only where the session is allowed to ask for
+// the thing it does - a control that is answered with "no" is a picture of a control - and
+// the row is drawn only where at least one of them is.
+class SessionTile : public ui::View
+{
+public:
+    enum Action {
+        Lock,
+        Suspend,
+        Restart,
+        Shutdown,
+        kActionCount,
+    };
+
+    static constexpr double kHeight = panel::kCardHeight;
+    // As a separate module: one cell high.
+    static constexpr double kModuleHeight = panel::kModuleCell;
+    static constexpr double kIconSize = 18;
+    static constexpr double kTextGap = 4;
+    // What the row keeps free at each end, and between two buttons.
+    static constexpr double kSidePadding = 10;
+    static constexpr double kCellGap = 4;
+
+    SessionTile();
+
+    // A separate module's presentation: the captions in the module's own ink.
+    void setModule(bool module);
+    bool isModule() const { return m_module; }
+    void setCapability(Action action, bool allowed);
+    bool hasCapability(Action action) const;
+    // What the row shows, left to right.
+    std::vector<Action> shownActions() const;
+    ui::View *controlAt(Action action) const;
+    void retranslate();
+
+    std::function<void(Action)> onAction;
+
+    double heightForWidth(double width) const override;
+    ui::SizeF sizeHint() const override { return {0, heightForWidth(0)}; }
+
+protected:
+    void layout() override;
+    void paint(ui::Painter &painter) override;
+
+private:
+    class Cell;
+    struct Entry {
+        Action action;
+        Cell *cell;
+    };
+
+    std::vector<Entry> m_entries;
+    bool m_module = false;
+};
+
 } // namespace cutefish::shell
 
 #endif // CUTEFISH_SHELL_CONTROLCENTER_TILES_H_

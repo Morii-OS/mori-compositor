@@ -14,10 +14,6 @@
 #include "shell/menubar/menu_bar_app_menus.h"
 #include "ui/geometry.h"
 
-namespace cutefish::accounts {
-class UserAccount;
-}
-
 namespace cutefish::ui {
 class Menu;
 }
@@ -45,8 +41,10 @@ public:
     ui::Menu *openMenu() const { return m_openMenu; }
     AppMenusModel &model() { return *m_model; }
     BarItem *entry(size_t index) const;
-    // Empty shows the account's colour.
-    void setUserIcon(const std::string &file);
+    // The Bloom file the leading cell draws, empty until the bar's ground is known.
+    // The account picture is gone from the bar: the mark that replaced it is Mori's
+    // own, and which ink of it is in use is the thing worth asserting.
+    std::string brandSource() const;
 
 protected:
     void layout() override;
@@ -61,10 +59,7 @@ private:
 
     MenuBarAppMenusHost m_host;
     std::unique_ptr<AppMenusModel> m_model;
-    std::unique_ptr<accounts::UserAccount> m_account;
     std::vector<Entry *> m_entries;
-    std::string m_userIcon;
-    ui::Color m_userColor;
     int m_currentIndex = -1;
     ui::Menu *m_openMenu = nullptr;
     bool m_switching = false;

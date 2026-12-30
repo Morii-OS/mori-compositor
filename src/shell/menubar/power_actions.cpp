@@ -14,12 +14,74 @@ namespace dbus = base::dbus;
 
 static const base::LogCategory cfPower("cutefish.shell.power");
 
-PowerActions::PowerActions(dbus::Connection *bus)
+namespace {
+
+const char *const kLoginService = "org.freedesktop.login1";
+const char *const kLoginPath = "/org/freedesktop/login1";
+const char *const kLoginManager = "org.freedesktop.login1.Manager";
+
+// logind answers "yes", "challenge", "auth_required", "auth_cancelled" or "no". Only the
+// two answers that mean it will not happen are a reason to leave the button out: a thing
+// that needs a polkit dialog is still a thing the user can do.
+bool refused(const std::optional<std::string> &answer)
+{
+    return answer && (*answer == "no" || *answer == "auth_cancelled");
+}
+
+std::optional<std::string> capability(const dbus::VariantMap &capabilities, const char *name)
+{
+    const auto it = capabilities.find(name);
+    return it == capabilities.end() ? std::nullopt : it->second.get<std::string>();
+}
+
+} // namespace
+
+PowerActions::PowerActions(dbus::Connection *bus, dbus::Connection *systemBus)
     : m_session(bus, "org.cutefish.Session", "/Session", "org.cutefish.Session")
     , m_screenSaver(bus, "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver")
+    , m_login(systemBus ? systemBus : bus, kLoginService, kLoginPath, kLoginManager)
 {
     m_clear.setSingleShot(true);
     m_clear.onTimeout = [this] { setPending(None); };
+    askCapabilities();
+    // A seat change or a new inhibitor moves logind's answers; the desktop follows rather
+    // than keeping a button it was told against.
+    m_capabilityWatch = m_login.onPropertiesChanged(
+            [this](const dbus::VariantMap &changed, const std::vector<std::string> &) {
+                applyCapabilities(changed);
+            });
+}
+
+// Asked once, off the main thread's way: a shell that starts before logind has an answer
+// must not wait for one.
+void PowerActions::askCapabilities()
+{
+    m_calls.track([&](std::function<void()> finished) {
+        return m_login.getAllAsync([this, finished](const dbus::Reply &reply) {
+            if (!reply.isError()) {
+                if (const std::optional<dbus::VariantMap> capabilities = reply.value<dbus::VariantMap>())
+                    applyCapabilities(*capabilities);
+            }
+            finished();
+        });
+    });
+}
+
+void PowerActions::applyCapabilities(const dbus::VariantMap &changed)
+{
+    const auto apply = [&](const char *name, bool &target) {
+        const std::optional<std::string> answer = capability(changed, name);
+        if (answer)
+            target = !refused(answer);
+    };
+    const bool before[4] = {m_canLockScreen, m_canSuspend, m_canReboot, m_canPowerOff};
+    apply("CanLockScreen", m_canLockScreen);
+    apply("CanSuspend", m_canSuspend);
+    apply("CanReboot", m_canReboot);
+    apply("CanPowerOff", m_canPowerOff);
+    if (before[0] != m_canLockScreen || before[1] != m_canSuspend || before[2] != m_canReboot
+            || before[3] != m_canPowerOff)
+        capabilitiesChanged();
 }
 
 void PowerActions::setPending(Action action)

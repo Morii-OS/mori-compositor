@@ -9,6 +9,7 @@
 
 #include "scene/motion.h"
 #include "base/geometry.h"
+#include "ui/theme.h"
 
 namespace cutefish::scene {
 
@@ -87,14 +88,17 @@ void SnapPreviewNode::paint(render::Renderer &renderer, const base::Rect &absolu
     const float opacity = entranceOpacity(elapsed);
 
     if (opacity > 0) {
-        const render::RoundedShape shape {bounds, kRadius, {1, 1}};
+        // The window's own corner: the preview used to round itself 2 px tighter than the
+        // window it predicts, which is the one thing a snap preview should not do.
+        const double radius = ui::Theme::current().windowRadius;
+        const render::RoundedShape shape {bounds, radius, {1, 1}};
         renderer.pushRoundedClip(shape);
         renderer.fillRectF(bounds, faded(m_fill, opacity));
         renderer.popRoundedClip();
 
         renderer.drawRoundedOutline(shape, faded(m_outline, opacity), 1);
         const double pixel = 1 / renderer.rasterScale();
-        const render::RoundedShape inner {bounds.adjusted(pixel, pixel, -pixel, -pixel), kRadius,
+        const render::RoundedShape inner {bounds.adjusted(pixel, pixel, -pixel, -pixel), radius,
                                           {1, 1}};
         renderer.drawRoundedOutline(inner, faded(m_highlight, opacity), 1);
     }
