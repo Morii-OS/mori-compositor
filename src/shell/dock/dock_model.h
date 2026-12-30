@@ -140,6 +140,7 @@ private:
     void moveItem(int from, int to);
     void unPinAt(int from, int row);
     bool unhide(DockItem *item);
+    size_t nextClickable(const DockItem &item, size_t from) const;
 
     void load();
     void loadPins(const std::optional<std::vector<std::string>> &saved);

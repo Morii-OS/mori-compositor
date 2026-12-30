@@ -253,6 +253,10 @@ int DockModel::desktopRow(const std::string &desktopFile)
     return rowOf(item);
 }
 
+// One click does one thing, and which thing depends on what the window manager
+// says about the window rather than on what the last click was assumed to have
+// done: the window in front is taken away, a hidden or minimized one is brought
+// back, a window that is merely behind is brought forward.
 void DockModel::clicked(const std::string &id)
 {
     DockItem *item = findById(id);
@@ -264,17 +268,39 @@ void DockModel::clicked(const std::string &id)
 
     if (item->windows.empty()) {
         openNewInstance(item->id);
-    } else if (unhide(item)) {
-        if (item->currentActive >= item->windows.size())
-            item->currentActive = 0;
-        m_windows.activate(item->windows[item->currentActive]);
-    } else if (item->windows.size() > 1) {
-        if (++item->currentActive == item->windows.size())
-            item->currentActive = 0;
-        m_windows.activate(item->windows[item->currentActive]);
-    } else {
-        m_windows.activate(item->windows.front());
+        return;
     }
+
+    const auto front = std::find(item->windows.begin(), item->windows.end(), m_windows.activeWindow());
+    if (item->currentActive >= item->windows.size())
+        item->currentActive = 0;
+    const size_t index = front == item->windows.end() ? item->currentActive : size_t(front - item->windows.begin());
+    const TaskWindow *client = m_windows.window(item->windows[index]);
+
+    if (front != item->windows.end() && client && !client->hidden && !client->minimized) {
+        item->currentActive = nextClickable(*item, index);
+        m_windows.minimize(*front);
+        return;
+    }
+
+    unhide(item);
+    item->currentActive = index;
+    m_windows.activate(item->windows[index]);
+}
+
+// The window the next click after `from` works on: the next one that is on
+// screen, or the next one whatever its state so that every window of the
+// application gets its turn back.
+size_t DockModel::nextClickable(const DockItem &item, size_t from) const
+{
+    const size_t total = item.windows.size();
+    for (size_t step = 1; step < total; ++step) {
+        const size_t index = (from + step) % total;
+        const TaskWindow *client = m_windows.window(item.windows[index]);
+        if (client && !client->hidden && !client->minimized)
+            return index;
+    }
+    return (from + 1) % total;
 }
 
 void DockModel::raiseWindow(const std::string &id)

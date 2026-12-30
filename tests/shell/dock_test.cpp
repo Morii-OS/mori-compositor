@@ -114,6 +114,36 @@ protected:
 
     DockModel &model() { return dock->applications(); }
 
+    // What the window manager does to a window once the shell has asked for it,
+    // so that the next click reads a state the test did not simply assume.
+    void landActivation(uint64_t id)
+    {
+        windows.change(id, [](shell::TaskWindow &w) {
+            w.hidden = false;
+            w.minimized = false;
+        }, shell::kStateChange);
+        windows.setActive(id);
+    }
+
+    void landMinimize(uint64_t id)
+    {
+        windows.change(id, [](shell::TaskWindow &w) { w.minimized = true; }, shell::kStateChange);
+        if (windows.activeWindow() == id)
+            windows.setActive(0);
+    }
+
+    // A click plus the state the window manager would have left behind.
+    void clickAndLand(const std::string &id)
+    {
+        model().clicked(id);
+        const std::string &request = windows.requests.back();
+        const uint64_t window = std::stoull(request.substr(request.find(' ') + 1));
+        if (request.rfind("minimize ", 0) == 0)
+            landMinimize(window);
+        else if (request.rfind("activate ", 0) == 0)
+            landActivation(window);
+    }
+
     std::vector<std::string> ids()
     {
         std::vector<std::string> list;
@@ -266,10 +296,10 @@ TEST_F(DockTest, FollowsRunningApplications)
     EXPECT_TRUE(model().at(1).isActive);
 
     windows.requests.clear();
-    model().clicked("files");
-    model().clicked("files");
-    EXPECT_EQ(windows.requests,
-              (std::vector<std::string>{"activate " + std::to_string(first), "activate " + std::to_string(second)}));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests, (std::vector<std::string>{"minimize " + std::to_string(second)}));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(first));
 
     windows.change(first, [](shell::TaskWindow &w) { w.hidden = true; }, shell::kStateChange);
     windows.requests.clear();
@@ -281,6 +311,104 @@ TEST_F(DockTest, FollowsRunningApplications)
     windows.remove(second);
     EXPECT_EQ(ids(), (std::vector<std::string>{DockModel::kLaunchpadId, "files"}));
     EXPECT_TRUE(model().at(1).windows.empty());
+}
+
+TEST_F(DockTest, AClickOnTheWindowInTheDocumentTakesItAway)
+{
+    start("[Dock]\nPinned=files, editor\n");
+    const uint64_t files = open("files", "Home");
+    const uint64_t editor = open("editor", "Note");
+    windows.setActive(files);
+    windows.requests.clear();
+
+    model().clicked("files");
+    EXPECT_EQ(windows.requests, (std::vector<std::string>{"minimize " + std::to_string(files)}));
+
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(files));
+    EXPECT_TRUE(windows.window(files)->minimized);
+    EXPECT_FALSE(windows.window(editor)->minimized);
+
+    model().clicked("editor");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(editor));
+}
+
+TEST_F(DockTest, AClickOnABuriedWindowBringsItBack)
+{
+    start("[Dock]\nPinned=files\n");
+    const uint64_t minimized = open("files", "Home");
+    windows.setActive(minimized);
+    clickAndLand("files");
+    EXPECT_TRUE(windows.window(minimized)->minimized);
+    windows.requests.clear();
+
+    model().clicked("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(minimized));
+
+    // Hidden by the application menu rather than minimized.
+    windows.setActive(minimized);
+    model().clicked("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(minimized));
+    windows.change(minimized, [](shell::TaskWindow &w) {
+        w.minimized = false;
+        w.hidden = true;
+    }, shell::kStateChange);
+    windows.setActive(0);
+    windows.requests.clear();
+
+    model().clicked("files");
+    EXPECT_EQ(windows.requests.front(), "unhide " + std::to_string(minimized));
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(minimized));
+}
+
+TEST_F(DockTest, TheClickWalksEveryWindowOfAnApplication)
+{
+    start("[Dock]\nPinned=files\n");
+    const uint64_t first = open("files", "Home");
+    const uint64_t second = open("files", "Docs");
+    const uint64_t third = open("files", "Src");
+    windows.setActive(first);
+
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(first));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(second));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(second));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(third));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(third));
+
+    // Nothing of it is on screen now, so the clicks restore one after another.
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(first));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "minimize " + std::to_string(first));
+    clickAndLand("files");
+    EXPECT_EQ(windows.requests.back(), "activate " + std::to_string(second));
+}
+
+TEST_F(DockTest, AClickNeverInventsAWindowState)
+{
+    start("[Dock]\nPinned=files\n");
+    const uint64_t window = open("files", "Home");
+
+    // Not in front, not buried: the click only brings it forward.
+    windows.requests.clear();
+    model().clicked("files");
+    EXPECT_EQ(windows.requests, (std::vector<std::string>{"activate " + std::to_string(window)}));
+    EXPECT_FALSE(windows.window(window)->minimized);
+
+    // A window gone from the list leaves nothing to minimize: the click launches.
+    windows.remove(window);
+    ASSERT_TRUE(test::runUntil([&] { return model().at(1).windows.empty(); }));
+    windows.requests.clear();
+    runtime.launched.clear();
+    model().clicked("files");
+    EXPECT_TRUE(windows.requests.empty());
+    ASSERT_TRUE(test::runUntil([&] { return !runtime.launched.empty(); }));
+    EXPECT_EQ(runtime.launched.back(), "files");
 }
 
 TEST_F(DockTest, KeepsApplicationsThatRunWithoutWindows)
