@@ -25,20 +25,13 @@ public:
         , m_row(row)
     {
         if (row.kind == AppMenusModel::Kind::Brand) {
-            // Equal insets, so the mark is centred in the cell and lands one edge
-            // margin from the window's edge wherever the bar starts at x = 0. The share
-            // of the cell's gap that lies inside the plate is the bar's own, so the Bloom
-            // keeps the same rhythm as the marks at the bar's other end when the gap
-            // slider moves - at the shipped gap it is the shipped 6 again.
-            setInsets(MenuBarMetrics::cellSpacing(bar->iconGap()),
-                      MenuBarMetrics::cellSpacing(bar->iconGap()));
             setGlyphWidth(MenuBarMetrics::kBrandIconSize);
             m_mark = addChild<BarIcon>();
         } else {
-            setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
             m_label = addChild<BarLabel>();
             m_label->setText(row.title);
         }
+        applyInsets();
         updateLook();
     }
 
@@ -57,8 +50,26 @@ public:
     // The Bloom file being drawn, empty until the bar's ground is known.
     const std::string &markSource() const { return m_source; }
 
+    // Equal insets for the mark, so it is centred in the cell and lands one edge margin
+    // from the window's edge wherever the bar starts at x = 0. The share of the cell's gap
+    // that lies inside the plate is the bar's own, so the Bloom keeps the same rhythm as
+    // the marks at the bar's other end when the gap slider moves - at the shipped gap it
+    // is the shipped 6 again. This is applied whenever the bar's look is applied rather
+    // than once at construction, because the gap is one of the things that look is made of
+    // and an entry outlives the number it was built with.
+    void applyInsets()
+    {
+        if (m_mark) {
+            const double spacing = MenuBarMetrics::cellSpacing(bar()->iconGap());
+            setInsets(spacing, spacing);
+        } else {
+            setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
+        }
+    }
+
     void updateLook()
     {
+        applyInsets();
         if (m_mark) {
             // The ink is the master's own, so nothing here recolors the Bloom: the
             // only decision is which of the two inked files the ground asks for.
