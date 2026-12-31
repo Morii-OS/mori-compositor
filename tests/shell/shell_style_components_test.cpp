@@ -340,10 +340,15 @@ TEST_F(ShellStyleComponentsTest, TheDockLoadsItsSavedEdgeDuringTheLoginDisplayRe
     frame();
 
     ASSERT_NE(nullptr, dock->window()->wmWindow());
-    EXPECT_EQ(base::Rect(0, 32, 67, 736), dock->window()->wmWindow()->bounds());
-    EXPECT_EQ(base::Rect(66, 32, 1300, 736), manager.workAreaForOutput(screen));
+    // The container is held by its middle, which sits 43 logical pixels from the edge -
+    // the middle of the dock the base icons draw for themselves, gap included. A
+    // container thinner than that therefore stands off the edge rather than lying on it:
+    // 65 across here, from 11 to 76, inside a window wide enough for its shadow. What
+    // the desktop gives up is the container's outer edge, not the window's.
+    EXPECT_EQ(base::Rect(0, 32, 78, 736), dock->window()->wmWindow()->bounds());
+    EXPECT_EQ(base::Rect(77, 32, 1289, 736), manager.workAreaForOutput(screen));
     const base::Rect plate = dock->primaryGeometry();
-    EXPECT_EQ(0, plate.x());
+    EXPECT_EQ(11, plate.x());
     EXPECT_EQ(65, plate.width());
     EXPECT_NEAR(400, plate.y() + plate.height() / 2.0, 0.5);
 }

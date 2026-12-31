@@ -434,10 +434,24 @@ double TileSlider::heightForWidth(double) const
     return titledHeight(m_title, windowScale(this));
 }
 
-void TileSlider::layoutTitled(ui::Label *title, LevelSlider *slider, double width, double scale, double trailing)
+double TileSlider::titledPadding(const ui::Label *title, double height)
 {
     const double padding = ui::Theme::current().largeSpacing;
+    if (height <= 0)
+        return padding;
+    // The room the pair leaves at each end: the theme's, or the less a short
+    // place can afford. A slider standing in a group of the Control Center's
+    // body is given the group's own height, and it is the padding that gives way
+    // rather than the pair hanging over the edge of the glass.
+    const double contents = title->sizeHint().height + ui::Theme::current().smallSpacing + LevelSlider::kHeight;
+    return std::max(0.0, std::min(padding, (height - contents) / 2));
+}
+
+void TileSlider::layoutTitled(ui::Label *title, LevelSlider *slider, double width, double scale, double trailing,
+                              double height)
+{
     const double spacing = ui::Theme::current().smallSpacing;
+    const double padding = titledPadding(title, height);
     const double inner = width - 2 * padding;
     const double labelTop = alignedLabelTop(title, title->capHeight(), scale);
     const double labelHeight = title->sizeHint().height;
@@ -489,8 +503,9 @@ void TileSlider::layout()
         layoutAsModule();
         return;
     }
-    const double padding = ui::Theme::current().largeSpacing;
     const double scale = windowScale(this);
+    const double height = geometry().height;
+    const double padding = titledPadding(m_title, height);
     const double width = geometry().width - 2 * padding;
     const double labelTop = alignedLabelTop(m_title, m_title->capHeight(), scale);
     double trailing = 0;
@@ -502,7 +517,7 @@ void TileSlider::layout()
         trailing = size + ui::Theme::current().smallSpacing;
     }
     m_title->setColor(panel::ink(this));
-    layoutTitled(m_title, m_slider, geometry().width, scale, trailing);
+    layoutTitled(m_title, m_slider, geometry().width, scale, trailing, height);
 }
 
 void TileSlider::paint(ui::Painter &painter)

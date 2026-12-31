@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "fake_control_center_services.h"
+#include "shell/controlcenter/control_center_groups.h"
 #include "shell/controlcenter/control_center_view.h"
 #include "shell/controlcenter/tiles.h"
 #include "shell/shell_data.h"
@@ -12,6 +13,7 @@
 #include "toolkit/toolkit_host.h"
 #include "ui/embedded_window.h"
 #include "ui/label.h"
+#include "ui/theme.h"
 
 using namespace cutefish;
 
@@ -83,7 +85,7 @@ TEST(ControlCenterLayout, DefaultPanelFitsTheAvailableConnections)
             EXPECT_EQ(shown, card->isVisible());
             if (!shown)
                 continue;
-            EXPECT_DOUBLE_EQ(56, card->geometry().height);
+            EXPECT_DOUBLE_EQ(shell::groups::kRowHeight, card->geometry().height);
             const auto plate = card->plateRect();
             EXPECT_DOUBLE_EQ(card->geometry().height / 2, plate.y + plate.height / 2);
             const auto chevron = card->chevron()->geometry();
@@ -91,62 +93,84 @@ TEST(ControlCenterLayout, DefaultPanelFitsTheAvailableConnections)
             EXPECT_FALSE(card->isChecked());
         }
 
-        for (const auto *toggle : {view->darkModeCard(), view->doNotDisturbCard(), view->cameraCard(),
-                                   view->microphoneCard()}) {
-            EXPECT_DOUBLE_EQ(56, toggle->geometry().height);
-            EXPECT_DOUBLE_EQ(150, toggle->geometry().width);
+        // The body, at the width the panel gives it.
+        const double inset = shell::groups::kInset;
+        const double body = shell::groups::kWidth - 2 * inset;
+        // Two controls sharing a group are pills with a neck between them; the
+        // privacy group is one group of cells instead, the charge beside the
+        // two switches.
+        const double pill = (body - shell::groups::kPillGap) / 2;
+        const double cell = (shell::groups::kPrivacyHeight - 2 * shell::groups::kGroupInset) / 2;
+        for (const auto *toggle : {view->darkModeCard(), view->doNotDisturbCard()}) {
+            EXPECT_DOUBLE_EQ(shell::groups::kRowHeight, toggle->geometry().height);
+            EXPECT_DOUBLE_EQ(pill, toggle->geometry().width);
+        }
+        for (const auto *toggle : {view->cameraCard(), view->microphoneCard()}) {
+            EXPECT_DOUBLE_EQ(cell, toggle->geometry().height);
+            EXPECT_DOUBLE_EQ(body / 2 - 2 * shell::groups::kGroupInset, toggle->geometry().width);
         }
 
         auto *media = view->media();
         const bool stacked = row.second != None;
         if (stacked) {
-            EXPECT_EQ(ui::RectF(10, 10, 150, 56), cards[row.first]->geometry());
-            EXPECT_EQ(ui::RectF(10, 76, 150, 56), cards[row.second]->geometry());
-            EXPECT_EQ(ui::RectF(170, 10, 150, 122), media->geometry());
-            EXPECT_DOUBLE_EQ(view->darkModeCard()->geometry().width, cards[row.first]->geometry().width);
-            EXPECT_DOUBLE_EQ(view->cameraCard()->geometry().width, cards[row.second]->geometry().width);
-            EXPECT_DOUBLE_EQ(view->doNotDisturbCard()->geometry().x, media->geometry().x);
-            EXPECT_DOUBLE_EQ(view->microphoneCard()->geometry().x, media->geometry().x);
-        } else {
-            if (row.first != None)
-                EXPECT_EQ(ui::RectF(10, 10, 310, 56), cards[row.first]->geometry());
-            EXPECT_EQ(ui::RectF(10, row.first == None ? 10 : 76, 310, 56), media->geometry());
+            EXPECT_EQ(ui::RectF(inset, inset, pill, shell::groups::kRowHeight), cards[row.first]->geometry());
+            EXPECT_EQ(ui::RectF(inset + pill + shell::groups::kPillGap, inset, pill, shell::groups::kRowHeight),
+                      cards[row.second]->geometry());
+        } else if (row.first != None) {
+            EXPECT_EQ(ui::RectF(inset, inset, body, shell::groups::kRowHeight), cards[row.first]->geometry());
         }
-        EXPECT_EQ(row.first == None ? 76 : 142, view->darkModeCard()->geometry().y);
+        // One group per row, each standing kGap below the last.
+        const double mediaY = inset + (row.first == None ? 0 : shell::groups::kRowHeight + shell::groups::kGap);
+        EXPECT_EQ(ui::RectF(inset, mediaY, body, shell::groups::kMediaHeight), media->geometry());
+        EXPECT_DOUBLE_EQ(media->geometry().bottom() + shell::groups::kGap, view->darkModeCard()->geometry().y);
+        EXPECT_DOUBLE_EQ(media->geometry().x, view->darkModeCard()->geometry().x);
+        EXPECT_DOUBLE_EQ(view->darkModeCard()->geometry().right() + shell::groups::kPillGap,
+                         view->doNotDisturbCard()->geometry().x);
+        EXPECT_DOUBLE_EQ(inset + shell::groups::kGroupInset, view->cameraCard()->geometry().x);
+        EXPECT_DOUBLE_EQ(view->cameraCard()->geometry().x, view->microphoneCard()->geometry().x);
+        EXPECT_DOUBLE_EQ(view->cameraCard()->geometry().bottom(), view->microphoneCard()->geometry().y);
+
         services.adjustable = services.sink = false;
         view->refresh();
         window.setSize({view->width(), view->windowHeight(1.75)});
         window.render();
         // The panel ends a gap below the last module it has room for, whichever
         // module that is: the session row when the session answers for itself,
-        // otherwise whatever the services still support.
+        // otherwise whatever the services still support. The same room the body
+        // keeps at its sides is the room above the first group and below the
+        // last, which is what the window's own height is made of.
         const ui::View *bottom = nullptr;
+        const ui::View *top = nullptr;
         for (const ui::View *module : view->modules()) {
             if (!module->isVisible())
                 continue;
             if (!bottom || module->geometry().bottom() > bottom->geometry().bottom())
                 bottom = module;
+            if (!top || module->geometry().y < top->geometry().y)
+                top = module;
         }
         ASSERT_NE(nullptr, bottom);
-        for (double scale : {1.25, 1.75})
-            EXPECT_DOUBLE_EQ(10, view->windowHeight(scale) - bottom->geometry().bottom());
+        ASSERT_NE(nullptr, top);
+        for (double scale : {1.25, 1.75}) {
+            EXPECT_DOUBLE_EQ(inset, view->windowHeight(scale) - bottom->geometry().bottom());
+            EXPECT_DOUBLE_EQ(inset, top->geometry().y);
+        }
 
+        // The media row is a row whatever the group holds: the cover at one
+        // end, the words beside it, the controls at the other, all on the
+        // group's own middle line.
+        const ui::Theme &theme = ui::Theme::current();
         EXPECT_FALSE(media->playButton()->isEnabled());
         const auto idleCover = media->cover()->geometry();
-        if (stacked) {
-            EXPECT_EQ(ui::RectF(12, 12, 32, 32), idleCover);
-            const auto first = cards[row.first]->geometry();
-            EXPECT_NEAR(first.y + first.height / 2, media->geometry().y + idleCover.y + idleCover.height / 2, 0.5);
+        EXPECT_DOUBLE_EQ(theme.largeSpacing, idleCover.x);
+        EXPECT_DOUBLE_EQ(theme.largeSpacing, idleCover.y);
+        EXPECT_DOUBLE_EQ(media->geometry().height - 2 * theme.largeSpacing, idleCover.width);
+        EXPECT_DOUBLE_EQ(idleCover.width, idleCover.height);
+        {
             const auto title = media->titleLabel()->geometry();
-            EXPECT_DOUBLE_EQ(idleCover.x, title.x);
-            EXPECT_GE(title.y - idleCover.y - idleCover.height, 10);
-            EXPECT_LE(title.y + title.height, media->playButton()->geometry().y);
-            const auto play = media->playButton()->geometry();
-            const auto ink = media->titleLabel()->inkBoundingRect();
-            const double inkTop = title.y + media->titleLabel()->baselineOffset() + ink.y;
-            const double above = inkTop - (idleCover.y + idleCover.height);
-            const double below = play.y + play.height / 4 - (inkTop + ink.height);
-            EXPECT_NEAR(above, below, 0.5);
+            EXPECT_DOUBLE_EQ(idleCover.right() + theme.largeSpacing, title.x);
+            EXPECT_NEAR(idleCover.y + idleCover.height / 2, title.y + title.height / 2, 0.5);
+            EXPECT_LE(title.x + title.width, media->previousButton()->geometry().x);
         }
 
         auto &state = services.mediaState;
@@ -157,36 +181,32 @@ TEST(ControlCenterLayout, DefaultPanelFitsTheAvailableConnections)
         view->refresh();
         window.render();
         EXPECT_TRUE(media->playButton()->isEnabled());
+        const auto cover = media->cover()->geometry();
         const auto title = media->titleLabel()->geometry();
+        const auto artist = media->artistLabel()->geometry();
         const auto previous = media->previousButton()->geometry();
         const auto play = media->playButton()->geometry();
         const auto next = media->nextButton()->geometry();
+        // The cover is the same square with a player or without one, and the
+        // words are the same two lines whichever of them is there.
+        EXPECT_GT(cover.width, 0);
+        EXPECT_DOUBLE_EQ(idleCover.width, cover.width);
+        EXPECT_DOUBLE_EQ(title.x, artist.x);
+        EXPECT_DOUBLE_EQ(title.x, cover.right() + theme.largeSpacing);
+        EXPECT_DOUBLE_EQ(artist.y, title.y + title.height);
+        EXPECT_NEAR(cover.y + cover.height / 2, title.y + (title.height + artist.height) / 2, 0.5);
+        EXPECT_LE(title.x + title.width, previous.x);
+        // The three controls, one pitch apart and on the row's middle line.
         EXPECT_DOUBLE_EQ(play.x - previous.x, next.x - play.x);
+        EXPECT_DOUBLE_EQ(previous.width, play.width);
+        EXPECT_DOUBLE_EQ(theme.smallSpacing, play.x - previous.x - previous.width);
+        EXPECT_DOUBLE_EQ(cover.y + cover.height / 2, play.y + play.height / 2);
         EXPECT_LE(previous.x + previous.width, play.x);
         EXPECT_LE(play.x + play.width, next.x);
         EXPECT_LE(next.x + next.width, media->geometry().width);
-        if (stacked) {
-            EXPECT_GE(previous.x, 0);
-            EXPECT_DOUBLE_EQ(previous.x, media->geometry().width - next.x - next.width);
-            const auto cover = media->cover()->geometry();
-            for (const auto &button : {previous, play, next}) {
-                const double glyphBottom = button.y + 3 * button.height / 4;
-                EXPECT_DOUBLE_EQ(cover.y, media->geometry().height - glyphBottom);
-                EXPECT_LE(button.y + button.height, media->geometry().height);
-            }
-            const auto artist = media->artistLabel()->geometry();
-            EXPECT_GT(cover.width, 0);
-            EXPECT_LE(cover.width, idleCover.width);
-            EXPECT_DOUBLE_EQ(cover.x, title.x);
-            EXPECT_DOUBLE_EQ(8, play.x - previous.x - previous.width);
-            EXPECT_DOUBLE_EQ(title.x, artist.x);
-            EXPECT_GE(title.y - cover.y - cover.height, 10);
-            EXPECT_LE(title.y + title.height, artist.y);
-            EXPECT_LT(artist.y + artist.height, previous.y);
-            EXPECT_EQ(32, play.width);
-        } else {
-            EXPECT_DOUBLE_EQ(28, play.y + play.height / 2);
-            EXPECT_LT(title.x + title.width, previous.x);
+        for (const auto &button : {previous, play, next}) {
+            EXPECT_GE(button.y, cover.y);
+            EXPECT_LE(button.y + button.height, cover.bottom());
         }
     }
 }

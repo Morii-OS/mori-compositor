@@ -74,6 +74,11 @@ render::GlassParams controlCenterGlass();
 double panelRadius();
 // Whether the look draws each Control Center module as its own glass.
 bool separateModules();
+// Where the Control Center is one connected body rather than a tray of tiles,
+// its controls sit on the body's own glass and paint no surface of their own.
+// Views under `root` are in such a body.
+void setSharedBodyRoot(const ui::View *root, bool shared);
+bool onSharedBody(const ui::View *view);
 // A separate module's glass, and its corner where it is neither a pill nor a
 // circle; the media module has its own.
 render::GlassParams moduleGlass();

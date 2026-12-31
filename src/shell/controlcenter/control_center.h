@@ -31,6 +31,7 @@ class GlassPresenceAnimator;
 class NotificationSettings;
 class PowerActions;
 class PowerDialog;
+class ScreenCapture;
 enum class ShellComponent;
 class ShellWindow;
 class MenuBar;
@@ -43,8 +44,10 @@ public:
     ControlCenter(Shell *shell, std::unique_ptr<ControlCenterServices> services, PowerActions *powerActions);
     ~ControlCenter() override;
 
+    // `capture` may be null, which leaves the panel with no capture controls.
     static std::unique_ptr<ControlCenter> create(Shell *shell, MenuBar &menuBar,
-                                                 NotificationSettings *notifications);
+                                                 NotificationSettings *notifications,
+                                                 ScreenCapture *capture = nullptr);
 
     bool hasPanel(Panel panel) const override;
     void openPanel(Panel panel, ShellWindow *bar, const base::Rect &anchor) override;
@@ -114,9 +117,16 @@ private:
     base::Rect controlCenterFrame(ShellWindow *bar, const base::Rect &anchor) const;
     // Where a Control Center of `size` hangs from the bar's item.
     base::Rect frameOf(ShellWindow *bar, const base::Rect &anchor, const ui::SizeF &size) const;
+    // How far down the screen a Control Center hanging from `bar` may reach. Its
+    // body is told, so a short screen closes the panel's gaps rather than having
+    // it hang past the display.
+    double controlCenterRoom(ShellWindow *bar) const;
     ui::Margins frostMargins(ShellWindow *bar, const base::Rect &frame) const;
     // The Control Center's glass and content as its presence has them.
     void applyPresence(Open &open);
+    // The look's Control Center presence, and none where the person asked for less
+    // motion. Every animation the panel runs hangs off this.
+    std::optional<PresenceStyle> presenceStyle() const;
     std::unique_ptr<GlassPresenceAnimator> makePresence();
     bool turnBack(ShellWindow *bar, const base::Rect &anchor);
     bool goOut(Open &open);

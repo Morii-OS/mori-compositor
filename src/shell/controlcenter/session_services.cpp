@@ -12,6 +12,7 @@
 
 #include "base/dbus.h"
 #include "base/logging.h"
+#include "base/settings.h"
 #include "base/thread_pool.h"
 #include "base/timer.h"
 #include "cutefish/audio/audio_model.h"
@@ -25,12 +26,14 @@
 #include "cutefish/networkmanager/variants.h"
 #include "cutefish/powerprofiles/power_profiles.h"
 #include "cutefish/upower/battery_status.h"
+#include "core/preferences.h"
 #include "shell/common/pending_calls.h"
 #include "shell/notification/notification_settings.h"
 #include "shell/shell.h"
 #include "shell/menubar/menu_bar.h"
 #include "shell/menubar/power_actions.h"
 #include "shell/menubar/wireless_status.h"
+#include "shell/screenshot/screen_capture.h"
 
 namespace cutefish::shell {
 
@@ -44,6 +47,18 @@ static const char kPrivacyPath[] = "/org/cutefish/Privacy";
 static const char kPrivacyInterface[] = "org.cutefish.Privacy";
 // Read directly so that showing the switches starts no root process.
 static const char kPrivacyState[] = "/var/lib/cutefish-privacy/";
+// The screen's warm end, when a display can be warmed at all.
+static const char kNightLightService[] = "org.cutefish.Services";
+static const char kNightLightPath[] = "/org/cutefish/Services/NightLight";
+static const char kNightLightInterface[] = "org.cutefish.Services.NightLight";
+// What keeps the session awake, and the bus's own name list, which says
+// whether there is anything to ask.
+static const char kScreenSaverService[] = "org.freedesktop.ScreenSaver";
+static const char kScreenSaverPath[] = "/ScreenSaver";
+static const char kScreenSaverInterface[] = "org.freedesktop.ScreenSaver";
+static const char kBusService[] = "org.freedesktop.DBus";
+static const char kBusPath[] = "/org/freedesktop/DBus";
+static const char kBusInterface[] = "org.freedesktop.DBus";
 
 struct PendingJoin {
     std::string accessPoint;
@@ -54,10 +69,12 @@ struct PendingJoin {
 class SessionServices final : public ControlCenterServices
 {
 public:
-    SessionServices(Shell *shell, MenuBar &menuBar, NotificationSettings *notifications)
+    SessionServices(Shell *shell, MenuBar &menuBar, NotificationSettings *notifications,
+                    ScreenCapture *capture)
         : m_shell(shell)
         , m_menuBar(menuBar)
         , m_notifications(notifications)
+        , m_capture(capture)
         , m_client(nm::Client::instance())
         , m_wireless(std::make_unique<WirelessStatus>())
         , m_handler(&m_wireless->handler())
@@ -68,6 +85,9 @@ public:
         , m_appearance(shell->bus(), "org.cutefish.Services", "/org/cutefish/Services/Appearance",
                        "org.cutefish.Services.Appearance")
         , m_privacy(dbus::Connection::system(), kPrivacyService, kPrivacyPath, kPrivacyInterface)
+        , m_nightLight(shell->bus(), kNightLightService, kNightLightPath, kNightLightInterface)
+        , m_screenSaver(shell->bus(), kScreenSaverService, kScreenSaverPath, kScreenSaverInterface)
+        , m_bus(shell->bus(), kBusService, kBusPath, kBusInterface)
     {
         const auto notify = [this] { scheduleChanged(); };
         m_changedTimer.setSingleShot(true);
@@ -148,6 +168,27 @@ public:
                     m_microphoneEnabled = std::get<2>(state);
                     scheduleChanged();
                 });
+
+        m_matches.push_back(m_nightLight.onSignal("enabledChanged", [this](const dbus::Message &message) {
+            bool enabled = false;
+            if (message.read(enabled) && enabled != m_nightShift) {
+                m_nightShift = enabled;
+                scheduleChanged();
+            }
+        }));
+        m_matches.push_back(m_nightLight.onSignal("availableChanged", [this](const dbus::Message &message) {
+            bool available = false;
+            if (message.read(available) && available != m_nightShiftAvailable) {
+                m_nightShiftAvailable = available;
+                scheduleChanged();
+            }
+        }));
+        askNightLight();
+        askScreenSaver();
+
+        if (m_capture) {
+            m_subscriptions.push_back(m_capture->recordingChanged.connect([this] { scheduleChanged(); }));
+        }
     }
 
     ~SessionServices() override
@@ -361,6 +402,99 @@ public:
     bool privacySwitchesAvailable() const override { return m_privacySwitches; }
     void setMicrophoneEnabled(bool enabled) override { callPrivacy("setMicrophoneEnabled", enabled); }
 
+    bool nightShiftAvailable() const override { return m_nightShiftAvailable; }
+
+    bool nightShiftEnabled() const override { return m_nightShift; }
+
+    void setNightShiftEnabled(bool enabled) override
+    {
+        // The service's own signal is what says it moved; a control that
+        // changed colour against a refusal would be a lie until the next
+        // refresh.
+        m_calls.track([&](std::function<void()> finished) {
+            return m_nightLight.callAsync("setEnabled",
+                                         [finished](const dbus::Reply &reply) {
+                                             if (reply.isError())
+                                                 CF_WARNING(cfControlCenter)
+                                                         << "Night Shift could not be switched: "
+                                                         << reply.error().message;
+                                             finished();
+                                         },
+                                         enabled);
+        });
+    }
+
+    bool canScreenshot() const override { return m_capture != nullptr; }
+
+    void takeScreenshot() override
+    {
+        if (m_capture)
+            m_capture->takeScreenshot(false);
+    }
+
+    bool canRecordScreen() const override { return m_capture != nullptr; }
+
+    bool recording() const override { return m_capture && m_capture->isRecording(); }
+
+    void startRecording() override
+    {
+        if (!m_capture || m_capture->isRecording())
+            return;
+        // The whole screen, in the capture mode the shell already knows how to
+        // end: a recording started here is stopped the same way as one started
+        // anywhere else.
+        m_capture->startCaptureMode();
+        m_capture->setMode(ScreenCapture::Video, ScreenCapture::Screen);
+        m_capture->perform(false);
+    }
+
+    void stopRecording() override
+    {
+        if (m_capture)
+            m_capture->stopRecording();
+    }
+
+    bool caffeineAvailable() const override { return m_screenSaverThere; }
+
+    bool caffeineEnabled() const override { return m_caffeineCookie != 0; }
+
+    void setCaffeineEnabled(bool enabled) override
+    {
+        if (enabled == (m_caffeineCookie != 0))
+            return;
+        if (enabled) {
+            m_calls.track([&](std::function<void()> finished) {
+                return m_screenSaver.callAsync(
+                        "Inhibit",
+                        [this, finished](const dbus::Reply &reply) {
+                            const auto cookie = reply.value<uint32_t>();
+                            if (cookie && *cookie != 0)
+                                m_caffeineCookie = *cookie;
+                            else
+                                CF_WARNING(cfControlCenter) << "ScreenSaver would not hold the session awake";
+                            scheduleChanged();
+                            finished();
+                        },
+                        std::string("cutefish-shell"), std::string("Control Center caffeine"));
+            });
+            return;
+        }
+        const uint32_t cookie = m_caffeineCookie;
+        m_caffeineCookie = 0;
+        m_calls.track([&, cookie](std::function<void()> finished) {
+            return m_screenSaver.callAsync(
+                    "UnInhibit",
+                    [finished](const dbus::Reply &reply) {
+                        if (reply.isError())
+                            CF_WARNING(cfControlCenter) << "The caffeine could not be washed off: "
+                                                        << reply.error().message;
+                        finished();
+                    },
+                    cookie);
+        });
+        scheduleChanged();
+    }
+
     std::vector<DeviceUser> deviceUsers() const override
     {
         return deviceUsersSource ? deviceUsersSource() : std::vector<DeviceUser>();
@@ -475,6 +609,15 @@ public:
         m_shell->openSettings(arguments);
     }
 
+    // Read as it stands on each ask, rather than remembered from startup: Settings can turn
+    // this over at any moment and the next panel the person opens should answer to it. The
+    // file is small, and a panel is opened a handful of times in a session.
+    bool reduceMotion() const override
+    {
+        const base::Settings settings(preferencesFile("shell"));
+        return settings.boolValue("Appearance/ReduceMotion", false);
+    }
+
     // logind's answer for this session, and the session's own call. Both go through the
     // menu bar's PowerActions, which is where the desktop's power requests live.
     bool canLockScreen() const override { return m_menuBar.powerActions().canLockScreen(); }
@@ -491,6 +634,39 @@ private:
     {
         if (!m_changedTimer.isActive())
             m_changedTimer.start();
+    }
+
+    // Asked once, off the main thread's way: a shell that starts before the
+    // service does must not wait for it. The service's signals carry it from
+    // then on.
+    void askNightLight()
+    {
+        m_nightLightState = base::runInThread(
+                [proxy = m_nightLight] {
+                    const auto available = proxy.property<bool>("available");
+                    const auto enabled = proxy.property<bool>("enabled");
+                    return std::make_tuple(available.value_or(false), enabled.value_or(false));
+                },
+                [this](std::tuple<bool, bool> state) {
+                    m_nightShiftAvailable = std::get<0>(state);
+                    m_nightShift = std::get<1>(state);
+                    scheduleChanged();
+                });
+    }
+
+    // Whether there is a screen saver to ask at all. Without one the control
+    // would switch nothing and say it had.
+    void askScreenSaver()
+    {
+        m_screenSaverState = base::runInThread(
+                [proxy = m_bus] {
+                    const dbus::Reply reply = proxy.call("NameHasOwner", std::string(kScreenSaverService));
+                    return reply.value<bool>().value_or(false);
+                },
+                [this](bool owned) {
+                    m_screenSaverThere = owned;
+                    scheduleChanged();
+                });
     }
 
     void callPrivacy(const char *method, bool enabled)
@@ -557,8 +733,20 @@ private:
     std::unique_ptr<audio::AudioModel> m_audio;
     dbus::Proxy m_appearance;
     dbus::Proxy m_privacy;
+    dbus::Proxy m_nightLight;
+    dbus::Proxy m_screenSaver;
+    dbus::Proxy m_bus;
     PendingCalls m_calls;
     base::Job m_privacyState;
+    base::Job m_nightLightState;
+    base::Job m_screenSaverState;
+    ScreenCapture *m_capture = nullptr;
+    bool m_nightShift = false;
+    bool m_nightShiftAvailable = false;
+    // The inhibitor's cookie, which is what the session holds while the caffeine
+    // is up; zero, nothing is held.
+    uint32_t m_caffeineCookie = 0;
+    bool m_screenSaverThere = false;
     bool m_privacySwitches = false;
     bool m_cameraEnabled = true;
     bool m_microphoneEnabled = true;
@@ -571,9 +759,10 @@ private:
 };
 
 std::unique_ptr<ControlCenterServices> createSessionServices(Shell *shell, MenuBar &menuBar,
-                                                             NotificationSettings *notifications)
+                                                             NotificationSettings *notifications,
+                                                             ScreenCapture *capture)
 {
-    return std::make_unique<SessionServices>(shell, menuBar, notifications);
+    return std::make_unique<SessionServices>(shell, menuBar, notifications, capture);
 }
 
 } // namespace cutefish::shell

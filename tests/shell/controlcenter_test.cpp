@@ -26,6 +26,7 @@
 #include "scene/node.h"
 #include "scene/scene.h"
 #include "shell/controlcenter/control_center.h"
+#include "shell/controlcenter/control_center_groups.h"
 #include "shell/controlcenter/control_center_view.h"
 #include "shell/controlcenter/level_slider.h"
 #include "shell/controlcenter/panel_style.h"
@@ -396,7 +397,9 @@ TEST_F(ControlCenterTest, TheWifiBluetoothAndSoundTilesOpenTheirPanelsAsDetailPa
     const ui::RectF soundChevron = sound->chevron()->geometry();
     const double capCentre = soundTitle->geometry().y + soundTitle->baselineOffset() - soundTitle->capHeight() / 2;
     EXPECT_NEAR(capCentre, soundChevron.y + soundChevron.height / 2, 0.5);
-    EXPECT_DOUBLE_EQ(12, sound->geometry().width - soundChevron.x - soundChevron.width);
+    // What the pair leaves over at the slider's end is the chevron's room: its
+    // right edge is the track's right edge, whatever that room turns out to be.
+    EXPECT_DOUBLE_EQ(sound->slider()->geometry().right(), soundChevron.x + soundChevron.width);
     EXPECT_LE(soundChevron.y + soundChevron.height, sound->slider()->geometry().y);
     const ui::PointF soundOrigin = sound->mapToWindow({soundTitle->geometry().x + 4, soundTitle->geometry().y + 4});
     click(popup.x() + soundOrigin.x, popup.y() + soundOrigin.y);
@@ -693,8 +696,10 @@ TEST_F(ControlCenterTest, TheDeviceUsersTileShowsWhoUsesTheCamera)
     const ui::RectF users = view->deviceUsers()->geometry();
     EXPECT_GT(users.height, 20 + 32);
     const int after = center->popupWindow(Panel::ControlCenter)->drawnBounds().height();
-    EXPECT_NEAR(before + users.height + 10, after, 1);
-    EXPECT_DOUBLE_EQ(cards.y + users.height + 10, view->wirelessCard()->geometry().y);
+    // The names are a group of their own above the connections: the panel grows
+    // by the group and by the gap the body keeps between its groups.
+    EXPECT_NEAR(before + users.height + shell::groups::kGap, after, 1);
+    EXPECT_DOUBLE_EQ(cards.y + users.height + shell::groups::kGap, view->wirelessCard()->geometry().y);
     EXPECT_EQ("Camera is using the camera and microphone", shell::deviceUsageText(services->users.front()));
 }
 
@@ -990,6 +995,229 @@ TEST_F(ControlCenterTest, WithAPresenceTheControlCentersGlassComesAndGoesAndItsW
     EXPECT_EQ(4, changes);
 }
 
+// Night Shift, Screenshot, Record Screen and Caffeine are controls rather than
+// pictures of controls: each is shown only where the system can answer for it, each
+// asks the system to do the thing, and each wears the state that comes back rather
+// than the one the panel guessed.
+TEST_F(ControlCenterTest, TheDevicesOwnControlsAnswerForTheDevice)
+{
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    shell::ControlCenterView *view = center->controlCenterView();
+    // Where the panel's own artwork is installed, so a card can be checked against the
+    // file it really loads rather than against a name it merely contains.
+    const auto builtIn = [](const std::string &file) { return shell::shellDataFile("controlcenter/" + file); };
+    const auto clickCard = [&](ui::View *card) {
+        const base::PointF at = centre(Panel::ControlCenter, card);
+        click(at.x(), at.y());
+        test::runFor(std::chrono::milliseconds(5));
+    };
+
+    // Night Shift warms the displays through the service that owns that, and the
+    // panel is not the one that decides when it happened.
+    ASSERT_TRUE(view->nightShiftCard()->isVisible());
+    EXPECT_FALSE(view->nightShiftCard()->hasDetail());
+    EXPECT_EQ(services->nightShift, view->nightShiftCard()->isChecked());
+    clickCard(view->nightShiftCard());
+    EXPECT_TRUE(services->nightShiftRequested);
+    EXPECT_EQ(1, services->nightShiftCalls);
+    EXPECT_FALSE(view->nightShiftCard()->isChecked());
+    services->nightShift = true;
+    services->changed();
+    EXPECT_TRUE(view->nightShiftCard()->isChecked());
+    // Lit, the glyph is the white artwork whatever the appearance asks for,
+    // because it now stands on the accent rather than on the glass.
+    EXPECT_EQ(builtIn("dark/night-shift.svg"), view->nightShiftCard()->artwork()->file());
+    clickCard(view->nightShiftCard());
+    EXPECT_FALSE(services->nightShiftRequested);
+
+    // A screenshot is asked for, not taken by the panel itself.
+    ASSERT_TRUE(view->screenshotCard()->isVisible());
+    clickCard(view->screenshotCard());
+    EXPECT_EQ(1, services->screenshotsTaken);
+    services->screenshots = false;
+    services->changed();
+    frame();
+    EXPECT_FALSE(view->screenshotCard()->isVisible());
+
+    // One control for a recording: the way out is the way in, and the card says
+    // which of the two it is.
+    ASSERT_TRUE(view->recordCard()->isVisible());
+    EXPECT_FALSE(view->recordCard()->isChecked());
+    clickCard(view->recordCard());
+    EXPECT_EQ(1, services->recordStarts);
+    EXPECT_TRUE(services->recording());
+    services->changed();
+    EXPECT_TRUE(view->recordCard()->isChecked());
+    clickCard(view->recordCard());
+    EXPECT_EQ(1, services->recordStops);
+    EXPECT_FALSE(services->recording());
+    services->records = false;
+    services->changed();
+    frame();
+    EXPECT_FALSE(view->recordCard()->isVisible());
+
+    // Caffeine keeps the screen awake through the session's inhibitor.
+    ASSERT_TRUE(view->caffeineCard()->isVisible());
+    EXPECT_FALSE(view->caffeineCard()->isChecked());
+    clickCard(view->caffeineCard());
+    EXPECT_EQ(1, services->caffeineCalls);
+    EXPECT_TRUE(services->caffeine);
+    services->changed();
+    EXPECT_TRUE(view->caffeineCard()->isChecked());
+    services->screenSaver = false;
+    services->changed();
+    frame();
+    EXPECT_FALSE(view->caffeineCard()->isVisible());
+
+    // The button on the end of the volume is where the sound goes: it opens the
+    // page the outputs are picked on.
+    ASSERT_TRUE(view->outputButton()->isVisible());
+    shell::ControlCenterPager *pager = center->controlCenterPager();
+    clickCard(view->outputButton());
+    auto *volume = dynamic_cast<shell::VolumePanel *>(pager->detailPage());
+    ASSERT_NE(nullptr, volume);
+    frames(std::chrono::milliseconds(400));
+    EXPECT_TRUE(pager->isShowingDetail());
+    key(KEY_ESC);
+    test::runFor(std::chrono::milliseconds(20));
+    EXPECT_FALSE(pager->isShowingDetail());
+}
+
+// The body is assembled rather than switched on: its groups come in from the top
+// down on the same clock as its glass, each a little after the one above it, and
+// they leave the way they came. Nothing is still arriving once the glass is whole,
+// and a settled panel carries no opacity or transform down its tree - a control
+// that is where it looks like it is can be clicked where it looks like it is.
+TEST_F(ControlCenterTest, TheControlCentreAssemblesItselfFromTheTopDown)
+{
+    ShellStyle style;
+    style.controlCenter.presence = presence();
+    restyle(style);
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    // The body is worked out when the panel is laid out, which is the first frame
+    // it is shown in. A frame is drawn without the clock moving, so nothing has
+    // arrived yet.
+    frame();
+    shell::ControlCenterView *view = center->controlCenterView();
+    ASSERT_NE(nullptr, view);
+    const std::vector<std::vector<ui::View *>> &sections = view->sections();
+    ASSERT_GE(sections.size(), 4u);
+    // Nothing of it is there before it starts.
+    for (const std::vector<ui::View *> &group : sections) {
+        ASSERT_FALSE(group.empty());
+        for (ui::View *module : group)
+            EXPECT_DOUBLE_EQ(0, module->opacity()) << module;
+    }
+
+    frames(std::chrono::milliseconds(64));
+    const ui::View *first = sections.front().front();
+    const ui::View *last = sections.back().front();
+    EXPECT_GT(first->opacity(), 0);
+    EXPECT_LT(last->opacity(), first->opacity());
+    // The order the panel draws in is the order it arrives in, all the way down.
+    for (size_t i = 1; i < sections.size(); ++i) {
+        EXPECT_GE(sections[i - 1].front()->opacity(), sections[i].front()->opacity()) << i;
+        EXPECT_GE(sections[i - 1].front()->transform().translation.y, 0) << i;
+    }
+    // A section still on its way sits below its place and is drawn smaller, which
+    // is what makes it come rather than fade.
+    EXPECT_GT(last->transform().translation.y, 0);
+    EXPECT_LT(last->transform().scale, 1);
+
+    frames(std::chrono::milliseconds(320));
+    EXPECT_DOUBLE_EQ(1, view->revealProgress());
+    for (const std::vector<ui::View *> &group : sections) {
+        for (ui::View *module : group) {
+            EXPECT_DOUBLE_EQ(1, module->opacity()) << module;
+            EXPECT_TRUE(module->transform().isIdentity()) << module;
+        }
+    }
+
+    // Going out, the bottom leaves first. This is everything the shell holds apart
+    // from the panel, which the glass keeps until it has faded.
+    const size_t others = shell->windows().size() - 1;
+    center->closePanels();
+    test::runFor(std::chrono::milliseconds(5));
+    frames(std::chrono::milliseconds(48));
+    const ui::View *gone = sections.back().front();
+    const ui::View *held = sections.front().front();
+    EXPECT_GT(held->opacity(), 0);
+    EXPECT_LT(gone->opacity(), held->opacity());
+    // The same order all the way down: every group is further out than the one
+    // below it.
+    for (size_t i = 1; i < sections.size(); ++i)
+        EXPECT_GE(sections[i - 1].front()->opacity(), sections[i].front()->opacity()) << i;
+
+    // What the body looks like when it has all gone cannot be read off it: the
+    // controls are taken down with their window, which the glass keeps until it has
+    // faded. So it is the frames the panel is still drawn in that are measured - the
+    // bottom of the body is out of the way while the top still has something to
+    // give - and the window is gone by the end of the glass it waited for.
+    bool bottomLeftFirst = false;
+    for (int step = 0; step < 40 && shell->windows().size() > others; ++step) {
+        frames(std::chrono::milliseconds(16));
+        test::runFor(std::chrono::milliseconds(2));
+        if (shell->windows().size() <= others)
+            break;
+        if (gone->opacity() == 0 && held->opacity() > 0)
+            bottomLeftFirst = true;
+    }
+    EXPECT_TRUE(bottomLeftFirst);
+    EXPECT_EQ(others, shell->windows().size());
+}
+
+// A person who asked for less motion is shown the panel where it is: whole at once,
+// no glass to wait for, the window gone when it is closed rather than kept while
+// something fades, and a detail page put in its place rather than slid into it.
+TEST_F(ControlCenterTest, LessMotionShowsThePanelWhereItIs)
+{
+    ShellStyle style;
+    style.controlCenter.presence = presence();
+    restyle(style);
+    services->reduced = true;
+
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    shell::ControlCenterView *view = center->controlCenterView();
+    shell::ControlCenterPager *pager = center->controlCenterPager();
+    ASSERT_NE(nullptr, view);
+    ASSERT_NE(nullptr, pager);
+    const ui::View *content = center->controlCenterPager();
+    EXPECT_DOUBLE_EQ(1, content->opacity());
+    EXPECT_TRUE(content->transform().isIdentity());
+    EXPECT_FALSE(content->isLayered());
+    EXPECT_DOUBLE_EQ(1, view->revealProgress());
+    for (ui::View *module : view->modules()) {
+        EXPECT_DOUBLE_EQ(1, module->opacity()) << module;
+        EXPECT_TRUE(module->transform().isIdentity()) << module;
+    }
+    const compositor::Surface *surface = center->popupWindow(Panel::ControlCenter)->surface();
+    EXPECT_EQ(1, surface->glass().opacity);
+    EXPECT_EQ(1, surface->shadowOpacity());
+    frames(std::chrono::milliseconds(64));
+    EXPECT_DOUBLE_EQ(1, content->opacity());
+
+    // A page is there rather than on its way.
+    const base::PointF card = centre(Panel::ControlCenter, view->wirelessCard());
+    click(card.x(), card.y());
+    test::runFor(std::chrono::milliseconds(5));
+    ASSERT_TRUE(pager->isShowingDetail());
+    EXPECT_FALSE(pager->isSliding());
+    EXPECT_DOUBLE_EQ(1, pager->progress());
+    key(KEY_ESC);
+    test::runFor(std::chrono::milliseconds(20));
+    EXPECT_FALSE(pager->isShowingDetail());
+    EXPECT_DOUBLE_EQ(0, pager->progress());
+
+    // And it closes at once: there is nothing left to wait for, so the window is
+    // gone with the panel rather than kept while something fades.
+    const size_t windows = shell->windows().size();
+    center->closePanels();
+    test::runFor(std::chrono::milliseconds(5));
+    EXPECT_EQ(windows - 1, shell->windows().size());
+}
+
 TEST_F(ControlCenterTest, ALookChangeMidwayLeavesTheControlCenterWholeAndItStillCloses)
 {
     const size_t windows = shell->windows().size();
@@ -1079,11 +1307,11 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
     EXPECT_EQ(0, glass.auraSpread);
     EXPECT_NE(wm::StackingLayer::UnderPanel, wm::layerFor(window->wmWindow()));
 
-    // Wi-Fi and Bluetooth as pills beside the media square, the two sliders, a
-    // row of circles, then the charge and the session across the grid.
+    // Wi-Fi and Bluetooth as pills beside the media square, the two sliders, two
+    // rows of circles, then the charge and the session across the grid.
     const double slider = view->soundSlider()->geometry().height;
     const std::vector<render::BackdropItem> &items = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(11u, items.size());
+    ASSERT_EQ(15u, items.size());
     EXPECT_EQ(base::RectF(0, 0, 140, 64), items[0].rect);
     EXPECT_EQ(32, items[0].radius);
     EXPECT_TRUE(items[0].circular);
@@ -1095,21 +1323,23 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
     EXPECT_EQ(base::RectF(0, 152, 292, slider), items[3].rect);
     EXPECT_EQ(base::RectF(0, 152 + slider + 12, 292, slider), items[4].rect);
     EXPECT_EQ(16, items[4].radius);
+    // Four to a row, so the circles that did not fit stand below the rest.
     const double row = 152 + 2 * (slider + 12);
-    for (size_t i = 5; i < 9; ++i) {
-        EXPECT_EQ(base::RectF((i - 5) * 76.0, row, 64, 64), items[i].rect) << i;
+    for (size_t i = 5; i < 13; ++i) {
+        const size_t index = i - 5;
+        EXPECT_EQ(base::RectF((index % 4) * 76.0, row + (index / 4) * 76, 64, 64), items[i].rect) << i;
         EXPECT_EQ(32, items[i].radius);
         EXPECT_TRUE(items[i].circular);
     }
     // The charge and the session are rows of their own: a disc with its words and
     // four buttons each need the width the four cells give.
-    EXPECT_EQ(base::RectF(0, row + 76, 292, 56), items[9].rect);
-    EXPECT_EQ(16, items[9].radius);
-    EXPECT_FALSE(items[9].circular);
-    EXPECT_EQ(base::RectF(0, row + 144, 292, 64), items[10].rect);
-    EXPECT_EQ(16, items[10].radius);
-    EXPECT_FALSE(items[10].circular);
-    EXPECT_EQ(row + 208, bounds.height());
+    EXPECT_EQ(base::RectF(0, row + 152, 292, 56), items[13].rect);
+    EXPECT_EQ(16, items[13].radius);
+    EXPECT_FALSE(items[13].circular);
+    EXPECT_EQ(base::RectF(0, row + 220, 292, 64), items[14].rect);
+    EXPECT_EQ(16, items[14].radius);
+    EXPECT_FALSE(items[14].circular);
+    EXPECT_EQ(row + 284, bounds.height());
     EXPECT_EQ(view->darkModeCard()->mapToWindow({0, 0}).x, items[5].rect.x());
     EXPECT_EQ(view->microphoneCard()->mapToWindow({0, 0}).x, items[8].rect.x());
     // Each wears the Control Center's own glass until the look gives the
@@ -1166,20 +1396,20 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
             result.push_back(item.radius);
         return result;
     };
-    EXPECT_EQ((std::vector<double> {32, 32, 22, 22, 22, 32, 32, 32, 32, 22, 22}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 22, 22, 22, 32, 32, 32, 32, 32, 32, 32, 32, 22, 22}), radii());
     style.controlCenter.mediaRadius = 28;
     restyle(style);
-    EXPECT_EQ((std::vector<double> {32, 32, 28, 22, 22, 32, 32, 32, 32, 22, 22}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 28, 22, 22, 32, 32, 32, 32, 32, 32, 32, 32, 22, 22}), radii());
     style.controlCenter.moduleRadius.reset();
     restyle(style);
-    EXPECT_EQ((std::vector<double> {32, 32, 28, 16, 16, 32, 32, 32, 32, 16, 16}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 28, 16, 16, 32, 32, 32, 32, 32, 32, 32, 32, 16, 16}), radii());
 
     // Without wireless hardware Bluetooth's pill moves up; the square stays.
     services->hardware = false;
     services->changed();
     frame();
     const std::vector<render::BackdropItem> &fewer = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(10u, fewer.size());
+    ASSERT_EQ(14u, fewer.size());
     EXPECT_EQ(base::RectF(0, 0, 140, 64), fewer[0].rect);
     EXPECT_EQ(base::RectF(152, 0, 140, 140), fewer[1].rect);
     EXPECT_EQ(bounds.height(), window->drawnBounds().height());
@@ -1226,7 +1456,7 @@ TEST_F(ControlCenterTest, SeparateModulesDrawTheirContentsAtTheirOwnSizes)
     EXPECT_LT(users->geometry().width, 292);
     EXPECT_NEAR(146, users->geometry().x + users->geometry().width / 2, 0.01);
     const std::vector<render::BackdropItem> &items = surface->backgroundBlurItems();
-    ASSERT_EQ(12u, items.size());
+    ASSERT_EQ(16u, items.size());
     EXPECT_EQ(13, items[0].radius);
     EXPECT_TRUE(items[0].circular);
     EXPECT_EQ(26, items[0].rect.height());
@@ -1329,11 +1559,11 @@ TEST_F(ControlCenterTest, EachSeparateModulesLensFitsItsSize)
     frame();
     shell::ShellWindow *window = center->popupWindow(Panel::ControlCenter);
     const std::vector<render::BackdropItem> &items = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(12u, items.size());
+    ASSERT_EQ(16u, items.size());
     const render::GlassParams module = shell::panel::moduleGlass();
     // The pills, the sliders and the circles wear the module's material.
     // The rows below the discs are modules too, in the same material.
-    for (size_t i : {1u, 2u, 4u, 5u, 6u, 9u, 10u, 11u})
+    for (size_t i : {1u, 2u, 4u, 5u, 6u, 9u, 14u, 15u})
         EXPECT_EQ(module, *items[i].glass) << i;
     // The media module, the largest, takes the look's wider lens over it.
     const render::GlassParams media = *items[3].glass;
@@ -1577,7 +1807,7 @@ TEST_F(ControlCenterTest, AFrostGivesSeparateModulesRoomToFadeOutIn)
     EXPECT_EQ(base::Rect(1440 - 16 - 292 - 100, 0, 100 + 292 + 16, bounds.height()), bounds);
     EXPECT_EQ(ui::RectF(100, 48, 292, modules), center->controlCenterPager()->geometry());
     const std::vector<render::BackdropItem> &items = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(11u, items.size());
+    ASSERT_EQ(15u, items.size());
     EXPECT_EQ(base::RectF(100, 48, 140, 64), items[0].rect);
     // The bar draws over the frost, and both over the windows.
     EXPECT_EQ(wm::StackingLayer::UnderPanel, wm::layerFor(window->wmWindow()));
@@ -1733,18 +1963,18 @@ TEST_F(ControlCenterTest, ADetailPageSlidesOverSeparateModulesOnThePanelsGlass)
     // frame; the page's fades in over the whole of it, in the panel's own
     // material and corner.
     const std::vector<render::BackdropItem> sliding = surface->backgroundBlurItems();
-    ASSERT_EQ(12u, sliding.size());
+    ASSERT_EQ(16u, sliding.size());
     const base::Rect bounds = window->drawnBounds();
     const base::RectF frame(0, 0, bounds.width(), bounds.height());
     EXPECT_FLOAT_EQ(float(1 - pager->progress()), sliding[0].opacity);
     EXPECT_LT(sliding[0].rect.x(), 0);
     EXPECT_EQ(frame, sliding[0].clip);
     EXPECT_FLOAT_EQ(shell::glassFixed(20), sliding[0].glass->displacement);
-    EXPECT_EQ(frame, sliding[11].rect);
-    EXPECT_EQ(20, sliding[11].radius);
-    EXPECT_FALSE(sliding[11].circular);
-    EXPECT_FLOAT_EQ(float(pager->progress()), sliding[11].opacity);
-    EXPECT_EQ(panelGlass, *sliding[11].glass);
+    EXPECT_EQ(frame, sliding[15].rect);
+    EXPECT_EQ(20, sliding[15].radius);
+    EXPECT_FALSE(sliding[15].circular);
+    EXPECT_FLOAT_EQ(float(pager->progress()), sliding[15].opacity);
+    EXPECT_EQ(panelGlass, *sliding[15].glass);
     // The page is as wide as the modules' grid.
     EXPECT_EQ(292, bounds.width());
 
@@ -1757,7 +1987,7 @@ TEST_F(ControlCenterTest, ADetailPageSlidesOverSeparateModulesOnThePanelsGlass)
     key(KEY_ESC);
     frames(std::chrono::milliseconds(500));
     ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
-    EXPECT_EQ(11u, surface->backgroundBlurItems().size());
+    EXPECT_EQ(15u, surface->backgroundBlurItems().size());
     EXPECT_EQ(292, window->drawnBounds().width());
 }
 
@@ -1791,8 +2021,10 @@ TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsTileOnTheOnePanel)
     EXPECT_GT(growing.width, tile.width);
     EXPECT_LT(growing.width, 330);
     EXPECT_GT(growing.height, tile.height);
-    EXPECT_GT(pager->sheetRadius(), 12);
-    EXPECT_LT(pager->sheetRadius(), 16);
+    // Its corner travels from the pill's own round end to the panel's corner, so
+    // midway it is between the two rather than at either.
+    EXPECT_GT(pager->sheetRadius(), shell::panel::panelRadius());
+    EXPECT_LT(pager->sheetRadius(), tile.height / 2);
     const ui::View *sheet = page->parent();
     ASSERT_NE(pager, sheet);
     EXPECT_NEAR(growing.width, sheet->geometry().width, 0.5);
@@ -1885,13 +2117,13 @@ TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsSeparateModulesGlass)
     // corner and a material on their way to the panel's; the other modules'
     // fades out.
     const std::vector<render::BackdropItem> growing = surface->backgroundBlurItems();
-    ASSERT_EQ(11u, growing.size());
-    for (size_t i = 0; i < 10; ++i) {
+    ASSERT_EQ(15u, growing.size());
+    for (size_t i = 0; i < 14; ++i) {
         EXPECT_NE(bluetooth.rect, growing[i].rect) << i;
         EXPECT_LT(growing[i].opacity, 1) << i;
         EXPECT_GT(growing[i].opacity, 0) << i;
     }
-    const render::BackdropItem &sheet = growing[10];
+    const render::BackdropItem &sheet = growing[14];
     EXPECT_EQ(1, sheet.opacity);
     EXPECT_FALSE(sheet.circular);
     EXPECT_NEAR(pager->sheetRect().y, sheet.rect.y(), 0.5);
@@ -1931,7 +2163,7 @@ TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsSeparateModulesGlass)
     // And back into the pill, the modules there again.
     key(KEY_ESC);
     frames(std::chrono::milliseconds(500));
-    ASSERT_EQ(11u, surface->backgroundBlurItems().size());
+    ASSERT_EQ(15u, surface->backgroundBlurItems().size());
     EXPECT_EQ(bluetooth, surface->backgroundBlurItems()[1]);
 }
 
@@ -2080,13 +2312,18 @@ TEST_F(ControlCenterTest, DefaultPanelFollowsDeviceChangesWhileOpen)
     services->ethernet = Ethernet::NoCarrier;
     services->changed();
     frames(std::chrono::milliseconds(80));
-    EXPECT_LT(window->drawnBounds().height(), full.height());
-    EXPECT_GT(window->drawnBounds().height(), full.height() - 66);
+    // With nothing left to answer for, the connections group goes rather than
+    // shrinking to an empty row: the panel loses the group and the gap below it.
+    const int gone = int(shell::groups::kRowHeight + shell::groups::kGap);
+    // The window's height follows the body as it is re-laid out rather than easing
+    // to it, so what it has lost within these frames is the group and its gap and
+    // nothing more.
+    EXPECT_EQ(full.height() - gone, window->drawnBounds().height());
     frames(std::chrono::milliseconds(420));
-    EXPECT_EQ(base::Rect(full.x(), full.y(), 330, full.height() - 66), window->drawnBounds());
-    EXPECT_EQ(base::Rect(0, 0, 330, full.height() - 66), window->surface()->backgroundBlurRect());
-    EXPECT_EQ(sound.y - 66, view->soundSlider()->geometry().y);
-    EXPECT_EQ(scaledHeight - 66, view->windowHeight(1.75));
+    EXPECT_EQ(base::Rect(full.x(), full.y(), 330, full.height() - gone), window->drawnBounds());
+    EXPECT_EQ(base::Rect(0, 0, 330, full.height() - gone), window->surface()->backgroundBlurRect());
+    EXPECT_EQ(sound.y - gone, view->soundSlider()->geometry().y);
+    EXPECT_EQ(scaledHeight - gone, view->windowHeight(1.75));
     clickView(Panel::ControlCenter, view->media()->playButton());
 
     services->wifiAdapter = services->bluetoothAdapter = true;
@@ -2214,14 +2451,16 @@ TEST_F(ControlCenterTest, ThePowerRowTellsTheChargeAndAsksForTheNextMode)
     key(KEY_ESC);
     frames(std::chrono::milliseconds(420));
 
-    // Neither a charge nor a choice: nothing to say, so no row and a shorter panel.
+    // Neither a charge nor a choice: nothing to say, so no row - but the group it
+    // stood in stays, because the privacy switches still do, and its cells
+    // re-flow rather than the body losing a row.
     const int whole = center->popupWindow(Panel::ControlCenter)->drawnBounds().height();
     services->battery = false;
     services->profiles.clear();
     services->changed();
     frame();
     EXPECT_FALSE(card->isVisible());
-    EXPECT_EQ(whole - 66, center->popupWindow(Panel::ControlCenter)->drawnBounds().height());
+    EXPECT_EQ(whole, center->popupWindow(Panel::ControlCenter)->drawnBounds().height());
 }
 
 // A privacy switch with no service behind it would sit there saying the camera is off
@@ -2244,8 +2483,9 @@ TEST_F(ControlCenterTest, PrivacySwitchesNoServiceAnswersForAreLeftOut)
     EXPECT_FALSE(view->microphoneCard()->isVisible());
     EXPECT_TRUE(view->darkModeCard()->isVisible());
     EXPECT_TRUE(view->doNotDisturbCard()->isVisible());
-    // Two circles less is one row less, and the panel is shorter by exactly that.
-    EXPECT_EQ(whole - 66, window->drawnBounds().height());
+    // The two switches go, the charge stays, and the group is the same height it
+    // was: what it holds is wider, not the body shorter.
+    EXPECT_EQ(whole, window->drawnBounds().height());
     const ui::View *bottom = nullptr;
     for (const ui::View *module : view->modules()) {
         if (module->isVisible() && (!bottom || module->geometry().bottom() > bottom->geometry().bottom()))
@@ -2253,7 +2493,7 @@ TEST_F(ControlCenterTest, PrivacySwitchesNoServiceAnswersForAreLeftOut)
     }
     ASSERT_NE(nullptr, bottom);
     EXPECT_EQ(bottom, view->session());
-    EXPECT_DOUBLE_EQ(10, view->windowHeight(1.75) - bottom->geometry().bottom());
+    EXPECT_DOUBLE_EQ(shell::groups::kInset, view->windowHeight(1.75) - bottom->geometry().bottom());
 
     // A service that answers later brings the switches back without anyone closing the
     // panel first.

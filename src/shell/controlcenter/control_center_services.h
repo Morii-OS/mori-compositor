@@ -143,6 +143,27 @@ public:
     virtual bool privacySwitchesAvailable() const = 0;
     virtual std::vector<DeviceUser> deviceUsers() const = 0;
 
+    // Night Shift: the warm end of the screen. A machine whose displays cannot be
+    // warmed is offered no control for it.
+    virtual bool nightShiftAvailable() const = 0;
+    virtual bool nightShiftEnabled() const = 0;
+    virtual void setNightShiftEnabled(bool enabled) = 0;
+
+    // The screen itself. A capture the shell cannot make is not offered; a
+    // recording already going is offered a way to stop it.
+    virtual bool canScreenshot() const = 0;
+    virtual void takeScreenshot() = 0;
+    virtual bool canRecordScreen() const = 0;
+    virtual bool recording() const = 0;
+    virtual void startRecording() = 0;
+    virtual void stopRecording() = 0;
+
+    // Caffeine: the session stays awake while it is up. Only a session that can
+    // ask for that has the control.
+    virtual bool caffeineAvailable() const = 0;
+    virtual bool caffeineEnabled() const = 0;
+    virtual void setCaffeineEnabled(bool enabled) = 0;
+
     virtual MediaState media() const = 0;
     virtual void mediaPrevious() = 0;
     virtual void mediaPlay() = 0;
@@ -185,6 +206,11 @@ public:
     virtual void requestShutdown() = 0;
 
     virtual void openSettings(const std::vector<std::string> &arguments) = 0;
+
+    // Appearance/ReduceMotion in shell.conf. A person who asked for less motion is shown the
+    // panel where it is rather than flown into place, so it does not have to be caught
+    // before it can be clicked. False when nothing was asked for.
+    virtual bool reduceMotion() const { return false; }
 
     base::Signal<> changed;
     base::Signal<const std::string &, const std::string &> vpnFailed;
