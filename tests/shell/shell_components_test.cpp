@@ -2002,6 +2002,86 @@ TEST_F(ShellComponentsTest, TheDockContainerAndItsIconsAreSizedApart)
     EXPECT_LE(largest.bottom(), widest.bottom() - 1);
 }
 
+// Mori 1.4.2: the container is held by its own middle. It used to be held by the side that
+// faces the edge of the screen, so every pixel a thicker dock asked for went inward and a
+// dock being adjusted slid up the screen and back down again rather than growing out of the
+// icons it stands on. Half of every step now goes towards the edge of the screen and half
+// away from it; the icons keep the pixels they had; and the only thing that stops a dock
+// growing outwards is the edge itself, which is the one place a dock cannot go.
+TEST_F(ShellComponentsTest, TheDockIsHeldByItsOwnMiddle)
+{
+    auto *dock = openDock("[Dock]\nPinned=files, terminal\nIconSize=54\nBackgroundSize=86\n");
+    shell::DockSettings &settings = dock->dock().settings();
+
+    const auto settle = [&] {
+        EXPECT_TRUE(test::runUntil([&] {
+            frame();
+            return !dock->applicationPresentation()->isRunning() && !dock->magnifier().isMoving();
+        }));
+        frame();
+    };
+    // An icon's face on the screen rather than in the window: the window keeps room for the
+    // bounce a launch plays, so it moves about the panel while the screen does not move.
+    const auto face = [&](shell::DockIcon *icon) {
+        const base::Rect window = dock->window()->geometry();
+        const ui::RectF slot = icon->geometry();
+        const ui::RectF rect = icon->iconRect();
+        return base::Rect(window.x() + int(std::lround(slot.x + rect.x)),
+                          window.y() + int(std::lround(slot.y + rect.y)),
+                          int(std::lround(rect.width)), int(std::lround(rect.height)));
+    };
+
+    settle();
+    const base::Rect rest = dock->primaryGeometry();
+    ASSERT_EQ(86, rest.height());
+    shell::DockIcon *files = dock->applicationIcon("files");
+    const base::Rect restFace = face(files);
+    // The middle of the dock the icons draw for themselves is the anchor, and it is exactly
+    // where that dock has always been: the edge gap, then half the container.
+    const int anchor = kOutput.bottom() - (rest.y() + rest.height() / 2);
+    ASSERT_EQ(shell::DockMetrics::kBaseEdgeSpacing + 86 / 2, anchor);
+
+    for (const int background : {32, 40, 48, 60, 70, 86, 96, 120, 160, 200, 240}) {
+        settings.setBackgroundSize(background);
+        const shell::DockMetrics metrics = shell::DockMetrics::forSizes(54, background);
+        ASSERT_TRUE(test::runUntil([&] {
+            frame();
+            return dock->panelRect().height() == metrics.thickness()
+                    && !dock->applicationPresentation()->isRunning() && !dock->magnifier().isMoving();
+        })) << background;
+        frame();
+        const base::Rect grown = dock->primaryGeometry();
+
+        // The ground between the container and the edge of the screen: half of the container,
+        // until the edge of the screen takes that half back. Never less than nothing, because
+        // a dock cannot hang outside the display it is on.
+        const int ground = std::max(0, anchor - metrics.thickness() / 2);
+        EXPECT_EQ(ground, kOutput.bottom() - grown.bottom()) << background;
+        // Which is the same statement about the middle: held while there is room for it, and
+        // past that the dock grows inwards with its edge against the screen.
+        const int middle = kOutput.bottom() - std::max(anchor, metrics.thickness() / 2);
+        EXPECT_LE(std::abs(grown.y() + grown.height() / 2 - middle), 1) << background;
+        // The icons hold their place on the screen while the dock has room to grow about them.
+        // The two pixels at the tight end are the dot's own gap, which a dock closed up to its
+        // icons takes back rather than leaving a band of empty glass under the row.
+        if (metrics.thickness() <= 2 * anchor) {
+            const base::Rect drawn = face(dock->applicationIcon("files"));
+            EXPECT_LE(std::abs(drawn.y + drawn.height / 2 - (restFace.y + restFace.height / 2)), 2)
+                    << background;
+        }
+        // The screen room the dock reserves follows the same place rather than the number on
+        // the control: a window placed in the ground in front of a thin dock would be under it.
+        EXPECT_EQ(kOutput.height() - kMenuBar - (ground + metrics.thickness() + 1),
+                  manager.workAreaFor(nullptr).height())
+                << background;
+        // And the window holds all of it: an icon drawn outside the surface it is drawn on is
+        // an icon that is not on the screen.
+        const base::Rect bounds = dock->window()->geometry();
+        EXPECT_LE(bounds.y(), grown.y()) << background;
+        EXPECT_GE(bounds.bottom(), grown.bottom()) << background;
+    }
+}
+
 // Both numbers come from the stored file, so the shell that starts after a restart - or
 // after a reboot, from the same bytes on the same disk - draws the pair it was given.
 TEST_F(ShellComponentsTest, AStoredDockSizePairDrawsBothSizes)
