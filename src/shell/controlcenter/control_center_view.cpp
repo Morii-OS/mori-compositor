@@ -628,7 +628,7 @@ void ControlCenterView::layoutConnected()
     updateBodyShape();
 
     const auto place = [](ui::View *view, const ui::RectF &cell) {
-        view->setGeometry({groups::kInset + cell.x, cell.y, cell.width, cell.height});
+        view->setGeometry({groups::kInset + cell.x, groups::kInset + cell.y, cell.width, cell.height});
     };
 
     // The body in the order it is drawn, one entry per group, which is also the
@@ -729,7 +729,7 @@ void ControlCenterView::placePills(const groups::Group *group, const std::vector
         if (!card->isVisible() || index >= group->cells.size())
             continue;
         const ui::RectF &cell = group->cells[index];
-        card->setGeometry({groups::kInset + cell.x, cell.y, cell.width, cell.height});
+        card->setGeometry({groups::kInset + cell.x, groups::kInset + cell.y, cell.width, cell.height});
         ++index;
     }
 }
@@ -741,8 +741,9 @@ void ControlCenterView::updateBodyShape()
     ui::Path shape;
     for (const groups::Piece &piece : m_body.pieces) {
         ui::Path one;
-        one.addRoundedRect({groups::kInset + piece.rect.x, piece.rect.y, piece.rect.width, piece.rect.height},
-                           piece.corner(), piece.corner());
+        one.addRoundedRect(
+                {groups::kInset + piece.rect.x, groups::kInset + piece.rect.y, piece.rect.width, piece.rect.height},
+                piece.corner(), piece.corner());
         shape = shape.isEmpty() ? std::move(one) : shape.united(one);
     }
     m_bodyShape = std::move(shape);
@@ -759,7 +760,8 @@ void ControlCenterView::paint(ui::Painter &painter)
     const ui::Color hairline = panel::textColor(this, 0.12);
     for (const groups::Group &group : m_body.groups) {
         for (const ui::RectF &divider : group.dividers) {
-            painter.fillRect({groups::kInset + divider.x, divider.y, divider.width, divider.height}, hairline);
+            painter.fillRect({groups::kInset + divider.x, groups::kInset + divider.y, divider.width, divider.height},
+                             hairline);
         }
     }
 }
