@@ -2066,7 +2066,7 @@ TEST_F(ShellComponentsTest, TheDockIsHeldByItsOwnMiddle)
         // icons takes back rather than leaving a band of empty glass under the row.
         if (metrics.thickness() <= 2 * anchor) {
             const base::Rect drawn = face(dock->applicationIcon("files"));
-            EXPECT_LE(std::abs(drawn.y + drawn.height / 2 - (restFace.y + restFace.height / 2)), 2)
+            EXPECT_LE(std::abs(drawn.y() + drawn.height() / 2 - (restFace.y() + restFace.height() / 2)), 2)
                     << background;
         }
         // The screen room the dock reserves follows the same place rather than the number on
