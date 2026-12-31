@@ -11,8 +11,10 @@
 #include <vector>
 
 #include "render/glass.h"
+#include "shell/controlcenter/control_center_groups.h"
 #include "shell/controlcenter/panel_style.h"
 #include "shell/glass_presence.h"
+#include "ui/path.h"
 #include "ui/view.h"
 
 namespace cutefish::ui {
@@ -24,6 +26,7 @@ namespace cutefish::shell {
 class CardItem;
 class ControlCenterServices;
 class DeviceUsersTile;
+class IconButton;
 class MediaTile;
 class SessionTile;
 class StatusPanelView;
@@ -66,6 +69,11 @@ public:
     CardItem *cameraCard() const { return m_camera; }
     CardItem *microphoneCard() const { return m_microphone; }
     CardItem *batteryCard() const { return m_battery; }
+    CardItem *nightShiftCard() const { return m_nightShift; }
+    CardItem *screenshotCard() const { return m_screenshot; }
+    CardItem *recordCard() const { return m_record; }
+    CardItem *caffeineCard() const { return m_caffeine; }
+    IconButton *outputButton() const { return m_output; }
     SessionTile *session() const { return m_session; }
     DeviceUsersTile *deviceUsers() const { return m_users; }
     MediaTile *media() const { return m_media; }
@@ -73,6 +81,31 @@ public:
     TileSlider *soundSlider() const { return m_sound; }
     // Every module, in the order the panel draws them.
     std::vector<ui::View *> modules() const;
+
+    // The grouped panel's body: its groups, the controls' places inside them,
+    // and the pieces - groups, pills, necks - the glass is cut to. Built from
+    // what the panel is showing, and kept for the window, which cuts its glass
+    // to the same outline.
+    const groups::Layout &body() const { return m_body; }
+    // The body's outline, in the panel's own coordinates; empty where the look
+    // has separate modules. The window cuts its glass to this, so the joins read
+    // as one piece.
+    const ui::Path &bodyShape() const { return m_bodyShape; }
+    // How much room the screen gives the panel. Where it is short the body
+    // closes its own gaps and shrinks its groups towards their floors rather
+    // than hang past the display.
+    void setAvailableHeight(double height);
+    double availableHeight() const { return m_availableHeight; }
+
+    // The body's reveal: 0 while the panel is nowhere, 1 when it is whole. The
+    // groups do not arrive together - each is timed a little after the one above
+    // it, and goes out the way it came - so the panel assembles itself from the
+    // top down on the same clock as its glass. Whole leaves every module exactly
+    // as it was before the panel was opened.
+    void setReveal(double reveal);
+    double revealProgress() const { return m_reveal; }
+    // The groups, in the order they are drawn and the order they arrive in.
+    const std::vector<std::vector<ui::View *>> &sections() const { return m_sections; }
 
     std::function<void()> onWirelessDetail;
     std::function<void()> onEthernetDetail;
@@ -83,16 +116,25 @@ public:
 
 protected:
     void layout() override;
+    void paint(ui::Painter &painter) override;
 
 private:
-    static constexpr double kInnerWidth = kWidth - 2 * kGap;
-    static constexpr double kColumn = (kInnerWidth - kGap) / 2;
-    static constexpr double kRowStep = panel::kCardHeight + kGap;
-    // Tiles go two to a row, separate modules four.
-    static constexpr size_t kToggleColumns = 2;
+    // The body's own width: the panel less the room it keeps at its sides.
+    static constexpr double kBodyWidth = kWidth - 2 * groups::kInset;
+    // Separate modules fill a grid four cells wide.
     static constexpr size_t kSeparateColumns = 4;
 
     void updateConnections();
+    // What the panel is showing, in the words the body is made from.
+    groups::Contents shownContents() const;
+    // The grouped panel's own layout: every module at its place in the body.
+    void layoutConnected();
+    // The body's outline, from the pieces the last layout left it with.
+    void updateBodyShape();
+    // Every section's opacity, height and size at the reveal it is on.
+    void applyReveal();
+    // A row of pills: the cards, in order, at the group's cells in order.
+    static void placePills(const groups::Group *group, const std::vector<CardItem *> &cards);
     // The profile a click on the battery's disc asks for, empty where there is nothing to
     // switch between.
     std::string nextPowerProfile() const;
@@ -107,8 +149,6 @@ private:
     std::vector<CardItem *> allCircles() const;
     // How many rows of them a grid `columns` wide needs.
     static size_t circleRows(size_t shown, size_t columns);
-    // How tall the toggles' grid is, as it is laid out.
-    double circleGridHeight() const;
 
     ControlCenterServices &m_services;
     DeviceUsersTile *m_users;
@@ -120,12 +160,26 @@ private:
     CardItem *m_camera;
     CardItem *m_microphone;
     CardItem *m_battery;
+    CardItem *m_nightShift;
+    CardItem *m_screenshot;
+    CardItem *m_record;
+    CardItem *m_caffeine;
+    IconButton *m_output;
     SessionTile *m_session;
     MediaTile *m_media;
     TileSlider *m_brightness;
     TileSlider *m_sound;
     std::vector<CardItem *> m_connections;
     double m_connectionExtent = 0;
+    // The grouped panel's body, as the last layout left it.
+    groups::Layout m_body;
+    // Its outline, and how much room the screen gave it.
+    ui::Path m_bodyShape;
+    double m_availableHeight = 0;
+    // The body's groups in the order they are drawn, and how far the reveal has
+    // gone. Whole at rest, because a panel that was never opened is not faded.
+    std::vector<std::vector<ui::View *>> m_sections;
+    double m_reveal = 1;
     std::unique_ptr<ui::Animation> m_resize;
     ui::View *m_detailSource = nullptr;
     bool m_darkModeShown = false;
@@ -158,6 +212,9 @@ public:
 
     void showDetail(std::unique_ptr<StatusPanelView> page);
     void showMain();
+
+    // Less motion: a page is put where it belongs rather than slid to it.
+    void setReducedMotion(bool reduced) { m_reduced = reduced; }
 
     double windowWidth() const { return m_main->width(); }
     double windowHeight(double scale) const;
@@ -213,6 +270,7 @@ private:
     double m_progress = 0;
     double m_from = 0;
     double m_target = 0;
+    bool m_reduced = false;
 };
 
 } // namespace cutefish::shell

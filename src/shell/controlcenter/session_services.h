@@ -11,13 +11,16 @@
 
 namespace cutefish::shell {
 
-class NotificationSettings;
-class Shell;
 class MenuBar;
+class NotificationSettings;
+class ScreenCapture;
+class Shell;
 
-// `notifications` may be null.
+// `notifications` and `capture` may be null: a control the session has no
+// service for is left out of the panel rather than drawn dead.
 std::unique_ptr<ControlCenterServices> createSessionServices(Shell *shell, MenuBar &menuBar,
-                                                             NotificationSettings *notifications);
+                                                             NotificationSettings *notifications,
+                                                             ScreenCapture *capture);
 
 } // namespace cutefish::shell
 

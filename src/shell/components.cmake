@@ -137,6 +137,8 @@ find_package(CutefishClients REQUIRED COMPONENTS networkmanager bluez audio)
 add_library(cutefish-shell-controlcenter STATIC
     src/shell/controlcenter/control_center.cpp
     src/shell/controlcenter/control_center.h
+    src/shell/controlcenter/control_center_groups.h
+    src/shell/controlcenter/control_center_reveal.h
     src/shell/controlcenter/control_center_services.h
     src/shell/controlcenter/control_center_view.cpp
     src/shell/controlcenter/control_center_view.h

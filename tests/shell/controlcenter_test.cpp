@@ -990,6 +990,201 @@ TEST_F(ControlCenterTest, WithAPresenceTheControlCentersGlassComesAndGoesAndItsW
     EXPECT_EQ(4, changes);
 }
 
+// Night Shift, Screenshot, Record Screen and Caffeine are controls rather than
+// pictures of controls: each is shown only where the system can answer for it, each
+// asks the system to do the thing, and each wears the state that comes back rather
+// than the one the panel guessed.
+TEST_F(ControlCenterTest, TheDevicesOwnControlsAnswerForTheDevice)
+{
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    shell::ControlCenterView *view = center->controlCenterView();
+    const auto clickCard = [&](ui::View *card) {
+        const base::PointF at = centre(Panel::ControlCenter, card);
+        click(at.x(), at.y());
+        test::runFor(std::chrono::milliseconds(5));
+    };
+
+    // Night Shift warms the displays through the service that owns that, and the
+    // panel is not the one that decides when it happened.
+    ASSERT_TRUE(view->nightShiftCard()->isVisible());
+    EXPECT_FALSE(view->nightShiftCard()->hasDetail());
+    EXPECT_EQ(services->nightShift, view->nightShiftCard()->isChecked());
+    clickCard(view->nightShiftCard());
+    EXPECT_TRUE(services->nightShiftRequested);
+    EXPECT_EQ(1, services->nightShiftCalls);
+    EXPECT_FALSE(view->nightShiftCard()->isChecked());
+    services->nightShift = true;
+    services->changed();
+    EXPECT_TRUE(view->nightShiftCard()->isChecked());
+    EXPECT_EQ(builtIn("light/night-shift.svg"), view->nightShiftCard()->artwork()->file());
+    clickCard(view->nightShiftCard());
+    EXPECT_FALSE(services->nightShiftRequested);
+
+    // A screenshot is asked for, not taken by the panel itself.
+    ASSERT_TRUE(view->screenshotCard()->isVisible());
+    clickCard(view->screenshotCard());
+    EXPECT_EQ(1, services->screenshotsTaken);
+    services->screenshots = false;
+    services->changed();
+    frame();
+    EXPECT_FALSE(view->screenshotCard()->isVisible());
+
+    // One control for a recording: the way out is the way in, and the card says
+    // which of the two it is.
+    ASSERT_TRUE(view->recordCard()->isVisible());
+    EXPECT_FALSE(view->recordCard()->isChecked());
+    clickCard(view->recordCard());
+    EXPECT_EQ(1, services->recordStarts);
+    EXPECT_TRUE(services->recording());
+    services->changed();
+    EXPECT_TRUE(view->recordCard()->isChecked());
+    clickCard(view->recordCard());
+    EXPECT_EQ(1, services->recordStops);
+    EXPECT_FALSE(services->recording());
+    services->records = false;
+    services->changed();
+    frame();
+    EXPECT_FALSE(view->recordCard()->isVisible());
+
+    // Caffeine keeps the screen awake through the session's inhibitor.
+    ASSERT_TRUE(view->caffeineCard()->isVisible());
+    EXPECT_FALSE(view->caffeineCard()->isChecked());
+    clickCard(view->caffeineCard());
+    EXPECT_EQ(1, services->caffeineCalls);
+    EXPECT_TRUE(services->caffeine);
+    services->changed();
+    EXPECT_TRUE(view->caffeineCard()->isChecked());
+    services->screenSaver = false;
+    services->changed();
+    frame();
+    EXPECT_FALSE(view->caffeineCard()->isVisible());
+
+    // The button on the end of the volume is where the sound goes: it opens the
+    // page the outputs are picked on.
+    ASSERT_TRUE(view->outputButton()->isVisible());
+    shell::ControlCenterPager *pager = center->controlCenterPager();
+    clickCard(view->outputButton());
+    auto *volume = dynamic_cast<shell::VolumePanel *>(pager->detailPage());
+    ASSERT_NE(nullptr, volume);
+    frames(std::chrono::milliseconds(400));
+    EXPECT_TRUE(pager->isShowingDetail());
+    key(KEY_ESC);
+    test::runFor(std::chrono::milliseconds(20));
+    EXPECT_FALSE(pager->isShowingDetail());
+}
+
+// The body is assembled rather than switched on: its groups come in from the top
+// down on the same clock as its glass, each a little after the one above it, and
+// they leave the way they came. Nothing is still arriving once the glass is whole,
+// and a settled panel carries no opacity or transform down its tree - a control
+// that is where it looks like it is can be clicked where it looks like it is.
+TEST_F(ControlCenterTest, TheControlCentreAssemblesItselfFromTheTopDown)
+{
+    ShellStyle style;
+    style.controlCenter.presence = presence();
+    restyle(style);
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    shell::ControlCenterView *view = center->controlCenterView();
+    ASSERT_NE(nullptr, view);
+    const std::vector<std::vector<ui::View *>> &sections = view->sections();
+    ASSERT_GE(sections.size(), 4u);
+    // Nothing of it is there before it starts.
+    for (const std::vector<ui::View *> &group : sections) {
+        ASSERT_FALSE(group.empty());
+        for (ui::View *module : group)
+            EXPECT_DOUBLE_EQ(0, module->opacity()) << module;
+    }
+
+    frames(std::chrono::milliseconds(64));
+    const ui::View *first = sections.front().front();
+    const ui::View *last = sections.back().front();
+    EXPECT_GT(first->opacity(), 0);
+    EXPECT_LT(last->opacity(), first->opacity());
+    // The order the panel draws in is the order it arrives in, all the way down.
+    for (size_t i = 1; i < sections.size(); ++i) {
+        EXPECT_GE(sections[i - 1].front()->opacity(), sections[i].front()->opacity()) << i;
+        EXPECT_GE(sections[i - 1].front()->transform().translation.y, 0) << i;
+    }
+    // A section still on its way sits below its place and is drawn smaller, which
+    // is what makes it come rather than fade.
+    EXPECT_GT(last->transform().translation.y, 0);
+    EXPECT_LT(last->transform().scale, 1);
+
+    frames(std::chrono::milliseconds(320));
+    EXPECT_DOUBLE_EQ(1, view->revealProgress());
+    for (const std::vector<ui::View *> &group : sections) {
+        for (ui::View *module : group) {
+            EXPECT_DOUBLE_EQ(1, module->opacity()) << module;
+            EXPECT_TRUE(module->transform().isIdentity()) << module;
+        }
+    }
+
+    // Going out, the bottom leaves first.
+    center->closePanels();
+    test::runFor(std::chrono::milliseconds(5));
+    frames(std::chrono::milliseconds(48));
+    const ui::View *gone = sections.back().front();
+    const ui::View *held = sections.front().front();
+    EXPECT_GT(held->opacity(), 0);
+    EXPECT_LT(gone->opacity(), held->opacity());
+    frames(std::chrono::milliseconds(320));
+    for (const std::vector<ui::View *> &group : sections) {
+        for (ui::View *module : group)
+            EXPECT_DOUBLE_EQ(0, module->opacity()) << module;
+    }
+}
+
+// A person who asked for less motion is shown the panel where it is: whole at once,
+// no glass to wait for, the window gone when it is closed rather than kept while
+// something fades, and a detail page put in its place rather than slid into it.
+TEST_F(ControlCenterTest, LessMotionShowsThePanelWhereItIs)
+{
+    ShellStyle style;
+    style.controlCenter.presence = presence();
+    restyle(style);
+    services->reduced = true;
+
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    shell::ControlCenterView *view = center->controlCenterView();
+    shell::ControlCenterPager *pager = center->controlCenterPager();
+    ASSERT_NE(nullptr, view);
+    ASSERT_NE(nullptr, pager);
+    const ui::View *content = center->controlCenterPager();
+    EXPECT_DOUBLE_EQ(1, content->opacity());
+    EXPECT_TRUE(content->transform().isIdentity());
+    EXPECT_FALSE(content->isLayered());
+    EXPECT_DOUBLE_EQ(1, view->revealProgress());
+    for (ui::View *module : view->modules()) {
+        EXPECT_DOUBLE_EQ(1, module->opacity()) << module;
+        EXPECT_TRUE(module->transform().isIdentity()) << module;
+    }
+    const compositor::Surface *surface = center->popupWindow(Panel::ControlCenter)->surface();
+    EXPECT_EQ(1, surface->glass().opacity);
+    EXPECT_EQ(1, surface->shadowOpacity());
+    frames(std::chrono::milliseconds(64));
+    EXPECT_DOUBLE_EQ(1, content->opacity());
+
+    // A page is there rather than on its way.
+    const base::PointF card = centre(Panel::ControlCenter, view->wirelessCard());
+    click(card.x(), card.y());
+    test::runFor(std::chrono::milliseconds(5));
+    ASSERT_TRUE(pager->isShowingDetail());
+    EXPECT_FALSE(pager->isSliding());
+    EXPECT_DOUBLE_EQ(1, pager->progress());
+    key(KEY_ESC);
+    test::runFor(std::chrono::milliseconds(20));
+    EXPECT_FALSE(pager->isShowingDetail());
+    EXPECT_DOUBLE_EQ(0, pager->progress());
+
+    // And it closes at once: there is nothing left to wait for.
+    const size_t windows = shell->windows().size();
+    center->closePanels();
+    test::runFor(std::chrono::milliseconds(5));
+    EXPECT_EQ(windows, shell->windows().size());
+}
+
 TEST_F(ControlCenterTest, ALookChangeMidwayLeavesTheControlCenterWholeAndItStillCloses)
 {
     const size_t windows = shell->windows().size();

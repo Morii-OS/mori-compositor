@@ -56,6 +56,33 @@ bool inControlCenter(const ui::View *view)
     return false;
 }
 
+// The roots of the Control Centers that are one connected body. Their controls
+// sit on the body's glass, so a tile has no surface to paint; the body's own
+// glass and its outline are the Control Center's business, not each tile's.
+static std::vector<const ui::View *> &sharedBodyRoots()
+{
+    static std::vector<const ui::View *> roots;
+    return roots;
+}
+
+void setSharedBodyRoot(const ui::View *root, bool shared)
+{
+    std::vector<const ui::View *> &roots = sharedBodyRoots();
+    std::erase(roots, root);
+    if (shared)
+        roots.push_back(root);
+}
+
+bool onSharedBody(const ui::View *view)
+{
+    const std::vector<const ui::View *> &roots = sharedBodyRoots();
+    for (; view; view = view->parent()) {
+        if (std::find(roots.begin(), roots.end(), view) != roots.end())
+            return true;
+    }
+    return false;
+}
+
 static bool keepsDark()
 {
     return shellStyle().controlCenter.appearance == PanelAppearance::Dark;
@@ -349,7 +376,9 @@ double tileRadius()
 
 void paintTile(ui::Painter &painter, const ui::RectF &rect, const ui::View *view)
 {
-    if (separateModules())
+    // Separate modules are glass of their own, and a control on the connected
+    // body sits on the body's glass: in neither case has the tile a surface.
+    if (separateModules() || onSharedBody(view))
         return;
     const double radius = tileRadius();
     painter.drawOuterShadow(rect, radius, ui::themeCorners(), kTileShadowSigma,
