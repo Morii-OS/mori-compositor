@@ -559,10 +559,11 @@ TEST_F(AppMenusTest, TheBarSettingRoundsTheMenusAtTheLeadingEnd)
     // Nothing chosen, the menu the bar opens is what every menu in the toolkit has always
     // been: the theme's own corners.
     click(entryCentre(0).x(), 16);
-    ASSERT_NE(nullptr, view->openMenu());
-    EXPECT_DOUBLE_EQ(themeRadius, view->openMenu()->cornerRadius());
+    ui::Menu *menu = view->openMenu();
+    ASSERT_NE(nullptr, menu);
+    EXPECT_DOUBLE_EQ(themeRadius, menu->cornerRadius());
     click(entryCentre(0).x(), 16);
-    ASSERT_FALSE(view->openMenu()->isOpen());
+    EXPECT_FALSE(menu->isOpen());
 
     // Chosen, the menu at the bar's leading end takes the number the shell's style says the
     // bar has - the same number the panels at its trailing end are drawn with, which are
