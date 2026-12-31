@@ -999,6 +999,9 @@ TEST_F(ControlCenterTest, TheDevicesOwnControlsAnswerForTheDevice)
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     shell::ControlCenterView *view = center->controlCenterView();
+    // Where the panel's own artwork is installed, so a card can be checked against the
+    // file it really loads rather than against a name it merely contains.
+    const auto builtIn = [](const std::string &file) { return shell::shellDataFile("controlcenter/" + file); };
     const auto clickCard = [&](ui::View *card) {
         const base::PointF at = centre(Panel::ControlCenter, card);
         click(at.x(), at.y());
