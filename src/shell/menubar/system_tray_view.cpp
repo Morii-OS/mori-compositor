@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include "base/event_loop.h"
 #include "core/main_loop.h"
+#include "shell/shell_style.h"
 #include "shell/menubar/dbus_menu.h"
 #include "shell/menubar/menu_popup.h"
 #include "shell/menubar/status_notifier_item.h"
@@ -187,7 +189,7 @@ void SystemTrayView::rebuild()
 
 double SystemTrayView::slotX(int row) const
 {
-    return geometry().width - kItemWidth * (row + 1);
+    return geometry().width - itemWidth() * (row + 1);
 }
 
 void SystemTrayView::layout()
@@ -226,7 +228,7 @@ void SystemTrayView::layout()
         double x = slotX(row);
         if (const auto it = m_moves.find(item); it != m_moves.end())
             x = it->second.first + (it->second.second - it->second.first) * m_moveProgress;
-        item->setGeometry({x, 0, kItemWidth, height});
+        item->setGeometry({x, 0, itemWidth(), height});
     }
 }
 
@@ -372,6 +374,10 @@ void SystemTrayView::showMenu(TrayItemView *item, DBusMenu *menu)
     ui::Menu &popup = m_popup->menu();
     if (m_host.availableGeometry)
         popup.setAvailableGeometry(m_host.availableGeometry());
+    // The bar's corners are one number and this menu hangs from the bar, so it is asked
+    // for that number rather than keeping the toolkit's own.
+    if (const std::optional<int> radius = menuCornerRadius())
+        popup.setCornerRadius(double(*radius));
     m_menuItem = item;
     item->setContextMenuPressed(true);
     popup.popupAt(window(), item->mapToWindow({item->leftInset(), item->geometry().height + kMenuGap}));

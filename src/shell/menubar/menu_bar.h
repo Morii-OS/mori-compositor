@@ -119,6 +119,24 @@ public:
 
     base::Signal<> radiusChanged;
 
+    // MenuBar/Height in shell.conf: the band's height, and therefore the exclusive zone
+    // the window manager reserves for the bar. Unset, the shipped 32. It is geometry
+    // alone - the marks in the bar stay the size the identity sheet gives them and stay
+    // centred in the band whatever its height. Unlike the corner radius there is no
+    // "unset" to keep track of: the fallback is a number of the bar's own, not a theme's.
+    int height() const { return m_height; }
+    void setHeight(int height);
+
+    base::Signal<> heightChanged;
+
+    // MenuBar/IconGap in shell.conf: the clear space each cell keeps beside its ink, so
+    // two marks end up twice it apart. One number for the whole bar, applied to the
+    // cells on the left and the cells on the right alike. Unset, the shipped 12.
+    int iconGap() const { return m_iconGap; }
+    void setIconGap(int gap);
+
+    base::Signal<> iconGapChanged;
+
     // The appearance the session is in. The bar does not own it: org.cutefish
     // .Services.Appearance does, and it is the one that writes Appearance/DarkMode
     // - the bar only reads it and asks for a change, which is how an item stays
@@ -165,6 +183,14 @@ private:
     bool m_backgroundSet = false;
     int m_cornerRadius = 0;
     bool m_cornerRadiusSet = false;
+    // Both start at the shipped number, which is what a bar with no shell.conf draws.
+    // The flags say whether anyone has chosen one since the bar was built, so the
+    // settings read on the file thread cannot answer a question the user has already
+    // answered in the moment between.
+    int m_height = MenuBarMetrics::kDefaultHeight;
+    bool m_heightSet = false;
+    int m_iconGap = MenuBarMetrics::kDefaultIconGap;
+    bool m_iconGapSet = false;
     bool m_darkMode = false;
     bool m_twentyFourTime = false;
     std::string m_timeLocale;

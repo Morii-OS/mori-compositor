@@ -58,6 +58,8 @@ constexpr std::pair<const char *, const char *> kControlAliases[] {{"wifi", "net
 
 const char *const kBackgroundKey = "MenuBar/ShowBackground";
 const char *const kRadiusKey = "MenuBar/CornerRadius";
+const char *const kHeightKey = "MenuBar/Height";
+const char *const kIconGapKey = "MenuBar/IconGap";
 
 struct LoadedSettings
 {
@@ -65,6 +67,10 @@ struct LoadedSettings
     bool background = false;
     int cornerRadius = 0;
     bool hasCornerRadius = false;
+    // Both are only read when the file says something; the bar's own default is the
+    // shipped number, so a file written before these settings existed changes nothing.
+    int height = MenuBarMetrics::kDefaultHeight;
+    int iconGap = MenuBarMetrics::kDefaultIconGap;
 };
 
 const ControlInfo &controlInfo(MenuBar::Control control)
@@ -122,6 +128,17 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                             int(settings.intValue(kRadiusKey, MenuBarMetrics::kMinCornerRadius)));
                     loaded.hasCornerRadius = true;
                 }
+                // Clamped on the way in, like the radius: a file written by another
+                // program gets the nearest bar that can be drawn, not a bar that
+                // reserves no space or draws its marks over its neighbours.
+                if (settings.contains(kHeightKey)) {
+                    loaded.height = MenuBarMetrics::clampHeight(
+                            int(settings.intValue(kHeightKey, MenuBarMetrics::kDefaultHeight)));
+                }
+                if (settings.contains(kIconGapKey)) {
+                    loaded.iconGap = MenuBarMetrics::clampIconGap(
+                            int(settings.intValue(kIconGapKey, MenuBarMetrics::kDefaultIconGap)));
+                }
                 return loaded;
             },
             [this](LoadedSettings loaded) {
@@ -142,6 +159,14 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                     m_cornerRadius = loaded.cornerRadius;
                     m_cornerRadiusSet = true;
                     radiusChanged();
+                }
+                if (!m_heightSet && loaded.height != m_height) {
+                    m_height = loaded.height;
+                    heightChanged();
+                }
+                if (!m_iconGapSet && loaded.iconGap != m_iconGap) {
+                    m_iconGap = loaded.iconGap;
+                    iconGapChanged();
                 }
             });
 }
@@ -171,6 +196,10 @@ bool MenuBar::registerServices()
                           dbus::ArgumentNames{{"shown"}, {}});
         object->addMethod("setCornerRadius", [this](int radius) { setCornerRadius(radius); },
                           dbus::ArgumentNames{{"cornerRadius"}, {}});
+        object->addMethod("setHeight", [this](int height) { setHeight(height); },
+                          dbus::ArgumentNames{{"height"}, {}});
+        object->addMethod("setIconGap", [this](int gap) { setIconGap(gap); },
+                          dbus::ArgumentNames{{"iconGap"}, {}});
         object->addMethod("setDarkMode", [this](bool dark) { setDarkMode(dark); },
                           dbus::ArgumentNames{{"darkMode"}, {}});
         object->addMethod("mediaPlayPause", [this] {
@@ -245,6 +274,28 @@ void MenuBar::setCornerRadius(int radius)
     m_cornerRadius = fitted;
     writeSettings(m_settingsPath, [fitted](base::Settings &settings) { settings.setValue(kRadiusKey, fitted); });
     radiusChanged();
+}
+
+void MenuBar::setHeight(int height)
+{
+    const int fitted = MenuBarMetrics::clampHeight(height);
+    m_heightSet = true;
+    if (fitted == m_height)
+        return;
+    m_height = fitted;
+    writeSettings(m_settingsPath, [fitted](base::Settings &settings) { settings.setValue(kHeightKey, fitted); });
+    heightChanged();
+}
+
+void MenuBar::setIconGap(int gap)
+{
+    const int fitted = MenuBarMetrics::clampIconGap(gap);
+    m_iconGapSet = true;
+    if (fitted == m_iconGap)
+        return;
+    m_iconGap = fitted;
+    writeSettings(m_settingsPath, [fitted](base::Settings &settings) { settings.setValue(kIconGapKey, fitted); });
+    iconGapChanged();
 }
 
 void MenuBar::setDarkMode(bool dark)

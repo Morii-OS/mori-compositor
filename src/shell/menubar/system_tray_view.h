@@ -46,15 +46,17 @@ public:
     };
 
     // A tray item is a cell holding one 16 px mark, the same cell a status
-    // icon takes, so the right-hand side of the bar keeps one rhythm.
-    static constexpr double kItemWidth = MenuBarMetrics::markCellWidth();
+    // icon takes, so the right-hand side of the bar keeps one rhythm. The cell
+    // is the bar's own width for a mark at the gap the bar is drawing, which is
+    // why this is asked of the bar rather than read off the metrics as a constant.
+    double itemWidth() const { return MenuBarMetrics::markCellWidth(m_bar->iconGap()); }
 
     SystemTrayView(BarContext *bar, SystemTrayModel *model, Host host);
     ~SystemTrayView() override;
 
     int count() const { return int(m_items.size()); }
     TrayItemView *item(int row) const;
-    double preferredWidth() const { return kItemWidth * count(); }
+    double preferredWidth() const { return itemWidth() * count(); }
 
     void closeMenu();
     ui::Menu *openMenu() const;

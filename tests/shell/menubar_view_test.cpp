@@ -868,15 +868,17 @@ TEST_F(MenuBarViewTest, ApplicationItemsSitBeforeTheTrayOnWholePixels)
     EXPECT_EQ(first.get(), right->item());
     const ui::RectF leftSlot = onScreen(left);
     const ui::RectF rightSlot = onScreen(right);
-    EXPECT_DOUBLE_EQ(58, leftSlot.width);
-    EXPECT_DOUBLE_EQ(43, rightSlot.width);
+    // A client's surface keeps the bar's own gap - 12 as shipped - on each side of itself,
+    // so two of them are as far apart as two of the bar's marks are rather than 6.
+    EXPECT_DOUBLE_EQ(76, leftSlot.width);
+    EXPECT_DOUBLE_EQ(61, rightSlot.width);
     EXPECT_DOUBLE_EQ(leftSlot.x + leftSlot.width, rightSlot.x);
     const ui::RectF next = onScreen(bar->batteryIcon()->isVisible() ? static_cast<ui::View *>(bar->batteryIcon())
                                                                      : bar->controlIcon());
     EXPECT_NEAR(next.x, rightSlot.x + rightSlot.width, 1);
-    EXPECT_EQ(base::Rect(int(leftSlot.x) + 3, 0, 52, 32), second->screenRect());
-    EXPECT_DOUBLE_EQ(std::round(rightSlot.x + 3), rightSlot.x + 3);
-    EXPECT_EQ(base::Rect(int(rightSlot.x) + 3, 0, 37, 32), first->screenRect());
+    EXPECT_EQ(base::Rect(int(leftSlot.x) + 12, 0, 52, 32), second->screenRect());
+    EXPECT_DOUBLE_EQ(std::round(rightSlot.x + 12), rightSlot.x + 12);
+    EXPECT_EQ(base::Rect(int(rightSlot.x) + 12, 0, 37, 32), first->screenRect());
     EXPECT_EQ(first->screenRect(), firstHeard.place);
     EXPECT_EQ(bar->window()->surface(), firstSurface->parentSurface());
 
@@ -888,7 +890,9 @@ TEST_F(MenuBarViewTest, ApplicationItemsSitBeforeTheTrayOnWholePixels)
     EXPECT_EQ(60, firstSurface->contentSize().width());
     EXPECT_EQ(rightEdge, first->screenRect().right());
     EXPECT_EQ(base::Rect(rightEdge - 60, 0, 60, 32), first->screenRect());
-    EXPECT_EQ(first->screenRect().x() - 6 - 52, second->screenRect().x());
+    // Two clients' surfaces are now the bar's own 24 apart - twice the gap - the same
+    // distance as two of the bar's marks.
+    EXPECT_EQ(first->screenRect().x() - 24 - 52, second->screenRect().x());
     draw(firstSurface.get(), 37);
     frame();
     EXPECT_EQ(rightEdge, first->screenRect().right());
@@ -898,7 +902,9 @@ TEST_F(MenuBarViewTest, ApplicationItemsSitBeforeTheTrayOnWholePixels)
     EXPECT_TRUE(firstHeard.highlighted);
     EXPECT_TRUE(right->isPlateShown());
     const ui::RectF plate = right->plateRect();
-    EXPECT_DOUBLE_EQ(3, plate.x);
+    // The plate covers the client's surface and nothing more: the ground around it is the
+    // bar's gap, which is not part of what the client drew.
+    EXPECT_DOUBLE_EQ(12, plate.x);
     EXPECT_DOUBLE_EQ(37, plate.width);
 
     second.reset();
@@ -1004,6 +1010,65 @@ TEST(MenuBarMetricsTest, TheCornerRadiusIsOneNumberFittedToWhatItRounds)
 
 // The bar's glass, as numbers rather than as an opinion: what it is made of, and what
 // each surface it is drawn on can actually hold.
+// The band's height and the gap between its marks are two more settings of the bar's own.
+// Both are stated so that the number the shipped bar measured is still what an untouched
+// bar measures: a slider nobody moved moves no pixel.
+TEST(MenuBarMetricsTest, TheHeightAndTheGapAreSlidersThatKeepTheShippedNumbers)
+{
+    using M = shell::MenuBarMetrics;
+
+    // The height is geometry alone. The shipped band is the default; the floor is the
+    // narrowest band whose plate can still hold the ink it lights, which is why the floor
+    // is 24 and not 0; and a taller band keeps its plate centred about the same middle
+    // rather than growing downwards.
+    EXPECT_EQ(32, M::kDefaultHeight);
+    EXPECT_EQ(M::kHeight, M::kDefaultHeight);
+    EXPECT_EQ(24, M::kMinHeight);
+    EXPECT_EQ(48, M::kMaxHeight);
+    EXPECT_GE(M::plateHeight(M::kMinHeight), M::kIconSize);
+    EXPECT_LT(M::plateHeight(M::kMinHeight - 1), M::kIconSize);
+    EXPECT_DOUBLE_EQ(36, M::plateHeight(44));
+    EXPECT_DOUBLE_EQ(M::kPlateInsetY, (44 - M::plateHeight(44)) / 2);
+    EXPECT_DOUBLE_EQ(0, M::plateHeight(4));
+    EXPECT_EQ(40, M::clampHeight(40));
+    EXPECT_EQ(M::kMinHeight, M::clampHeight(4));
+    EXPECT_EQ(M::kMaxHeight, M::clampHeight(300));
+
+    // The gap is the clear space one cell keeps beside its ink, so two neighbouring marks
+    // end up twice it apart. The default is the shipped 12, which is the number the whole
+    // system above is measured with, so every cell still comes to the width 1.2 drew.
+    EXPECT_EQ(12, M::kDefaultIconGap);
+    EXPECT_DOUBLE_EQ(M::kItemGap, M::kDefaultIconGap);
+    EXPECT_EQ(6, M::kMinIconGap);
+    EXPECT_EQ(24, M::kMaxIconGap);
+    EXPECT_DOUBLE_EQ(M::kSmallSpacing, M::cellSpacing(M::kDefaultIconGap));
+    EXPECT_DOUBLE_EQ(40, M::markCellWidth(M::kDefaultIconGap));
+    EXPECT_DOUBLE_EQ(M::markCellWidth(), M::statusCellWidth(M::kIconSize, M::kDefaultIconGap));
+    EXPECT_DOUBLE_EQ(M::markCellWidth(), M::textCellWidth(M::kIconSize, M::kDefaultIconGap));
+    EXPECT_DOUBLE_EQ(M::markCellWidth(), M::brandCellWidth(M::kDefaultIconGap));
+    EXPECT_DOUBLE_EQ(M::leadingInset(), M::leadingInset(M::kDefaultIconGap));
+    EXPECT_DOUBLE_EQ(M::clockCellWidth(0), M::clockCellWidth(0, M::kDefaultIconGap));
+
+    // A cell is two gaps wide about its ink, so a gap moved by 8 makes every cell 16 wider
+    // and leaves the ink itself - and the plate's overhang past it - the size they were.
+    EXPECT_DOUBLE_EQ(M::markCellWidth(12) + 16, M::markCellWidth(20));
+    EXPECT_DOUBLE_EQ(M::kIconSize, M::markCellWidth(20) - 2 * 20);
+    EXPECT_DOUBLE_EQ(M::kIconSize, M::markCellWidth(M::kMinIconGap) - 2 * M::kMinIconGap);
+    // The floor is the plate's own overhang, so a plate is never narrower than the mark it
+    // lights however tight the row is set.
+    EXPECT_GE(M::markCellWidth(M::kMinIconGap) - 2 * M::trailingInset(), M::kIconSize);
+    EXPECT_EQ(15, M::clampIconGap(15));
+    EXPECT_EQ(M::kMinIconGap, M::clampIconGap(0));
+    EXPECT_EQ(M::kMaxIconGap, M::clampIconGap(99));
+    // An end cell's outer inset is measured against the gap, so a lit end item keeps the
+    // bar's edge margin between the middle of its plate and the window's edge wherever the
+    // slider is - and the plate never runs off the edge or shrinks past the row's own
+    // plate overhang.
+    EXPECT_DOUBLE_EQ(9, M::leadingInset(M::kDefaultIconGap));
+    EXPECT_DOUBLE_EQ(M::kEdgeMargin - (20 - M::kHighlightGap) / 2, M::leadingInset(20));
+    EXPECT_GE(M::leadingInset(M::kMaxIconGap), M::trailingInset());
+}
+
 TEST(MenuBarMetricsTest, TheBarsGlassIsOneMaterialAtTwoSizes)
 {
     using M = shell::MenuBarMetrics;
@@ -1074,6 +1139,121 @@ TEST_F(MenuBarViewTest, TheMenuBarSettingRoundsTheBarAndWhatHangsFromIt)
     EXPECT_DOUBLE_EQ(0, bar->cornerRadius());
     bar->menuBar().setCornerRadius(60);
     EXPECT_EQ(int(shell::MenuBarMetrics::kMaxCornerRadius), bar->menuBar().cornerRadius());
+}
+
+// The band's height is a number of its own. It moves the bar's ground and the ground the
+// desktop is laid out on, and it leaves what is drawn on the band the size it was: the
+// marks keep the ink the identity sheet gives them and re-centre in whatever band they are
+// given, so a taller bar is a taller strip of glass rather than a bar drawn larger.
+TEST_F(MenuBarViewTest, TheBarHeightIsGeometryAlone)
+{
+    using M = shell::MenuBarMetrics;
+    // A new height goes to the window manager, which is what lays the bar out, so the
+    // frame is asked for after the event loop has had the change.
+    const auto applied = [this] {
+        test::runFor(std::chrono::milliseconds(20));
+        frame();
+    };
+    ASSERT_EQ(M::kDefaultHeight, bar->menuBar().height());
+    EXPECT_DOUBLE_EQ(M::kDefaultHeight, bar->barHeight());
+    EXPECT_EQ(base::Rect(0, 0, 1440, 32), bar->window()->wmWindow()->bounds());
+    EXPECT_EQ(base::Rect(0, 32, 1440, 928), shell->workArea(*shell->output({})));
+
+    bar->menuBar().setHeight(44);
+    applied();
+    EXPECT_EQ(44, bar->menuBar().height());
+    EXPECT_DOUBLE_EQ(44, bar->barHeight());
+    EXPECT_EQ(base::Rect(0, 0, 1440, 44), bar->window()->wmWindow()->bounds());
+    // The desktop is given back exactly what the band takes: no strip of dead ground under
+    // the bar, and no window laid out beneath a band that is now covering it.
+    EXPECT_EQ(base::Rect(0, 44, 1440, 916), shell->workArea(*shell->output({})));
+
+    // A cell fills the band, its ink is unchanged, and its plate is the band less the
+    // plate's own inset on each side - centred, not hanging from the top edge.
+    const ui::RectF control = onScreen(bar->controlIcon());
+    EXPECT_DOUBLE_EQ(M::markCellWidth(), control.width);
+    EXPECT_DOUBLE_EQ(44, control.height);
+    move(control.x + control.width / 2, 22);
+    ASSERT_EQ(shell::BarItem::Plate::Hovered, bar->controlIcon()->plateState());
+    const ui::RectF plate = bar->controlIcon()->plateRect();
+    EXPECT_DOUBLE_EQ(M::plateHeight(44), plate.height);
+    EXPECT_DOUBLE_EQ((44 - plate.height) / 2, plate.y);
+    // The clock, at the other end of the same row, is centred the same way.
+    EXPECT_DOUBLE_EQ(44, bar->clock()->geometry().height);
+    move(onScreen(bar->clock()).x + onScreen(bar->clock()).width / 2, 22);
+    const ui::RectF clockPlate = bar->clock()->plateRect();
+    EXPECT_DOUBLE_EQ(M::plateHeight(44), clockPlate.height);
+    EXPECT_DOUBLE_EQ((44 - clockPlate.height) / 2, clockPlate.y);
+
+    // The bar's own ends: a band too short to light its mark, and a band taking ground off
+    // the desktop for nothing, are both the end of the slider instead.
+    bar->menuBar().setHeight(8);
+    EXPECT_EQ(int(M::kMinHeight), bar->menuBar().height());
+    applied();
+    EXPECT_EQ(base::Rect(0, 0, 1440, int(M::kMinHeight)), bar->window()->wmWindow()->bounds());
+    EXPECT_EQ(base::Rect(0, int(M::kMinHeight), 1440, 960 - int(M::kMinHeight)),
+              shell->workArea(*shell->output({})));
+    // Even there the mark is whole: the plate is 16 tall in a 24 band, and the ink is
+    // centred in it.
+    EXPECT_DOUBLE_EQ(M::kIconSize, M::plateHeight(M::kMinHeight));
+    bar->menuBar().setHeight(200);
+    EXPECT_EQ(int(M::kMaxHeight), bar->menuBar().height());
+    applied();
+    EXPECT_EQ(base::Rect(0, 0, 1440, int(M::kMaxHeight)), bar->window()->wmWindow()->bounds());
+    // The taller band did not scale the row: the same cell, the same 16 px mark.
+    EXPECT_DOUBLE_EQ(M::markCellWidth(), onScreen(bar->controlIcon()).width);
+}
+
+// One gap spaces the whole row. The cells at the bar's leading end and the cells at its
+// trailing end are measured from the same number, and a client's surface is separated from
+// its neighbour by that number too, so the slider is not a control over one half of the bar.
+TEST_F(MenuBarViewTest, TheIconGapSpacesBothSidesOfTheBar)
+{
+    using M = shell::MenuBarMetrics;
+    ASSERT_EQ(M::kDefaultIconGap, bar->menuBar().iconGap());
+    EXPECT_DOUBLE_EQ(12, shell::statusItemInset(bar));
+    const double shippedCell = onScreen(bar->controlIcon()).width;
+    const double shippedClock = onScreen(bar->clock()).width;
+    EXPECT_DOUBLE_EQ(40, shippedCell);
+
+    bar->menuBar().setIconGap(20);
+    frame();
+    EXPECT_EQ(20, bar->menuBar().iconGap());
+    EXPECT_DOUBLE_EQ(20, bar->iconGap());
+    // The bar's own mark at the trailing end takes the cell the bar gives any single mark
+    // at this gap, and the leading end's Bloom takes the same cell.
+    EXPECT_DOUBLE_EQ(M::markCellWidth(20), onScreen(bar->controlIcon()).width);
+    EXPECT_DOUBLE_EQ(M::markCellWidth(20), M::brandCellWidth(20));
+    EXPECT_DOUBLE_EQ(M::markCellWidth(20), M::markCellWidth(bar->iconGap()));
+    // The clock is the end cell, so it grows by the same two shares: its label is
+    // `cell - 30` wide at the shipped gap and clockCellWidth() says what the same label
+    // costs now.
+    EXPECT_NEAR(shippedClock - 30 + 10 + 20 + 12, onScreen(bar->clock()).width, 1);
+    // A client's surface is as far from its neighbour as two of the bar's marks are.
+    EXPECT_DOUBLE_EQ(20, shell::statusItemInset(bar));
+    // The ink is not part of the setting: the mark is still 16 and still centred in its
+    // cell, and the row still ends at the window's edge.
+    const ui::RectF control = onScreen(bar->controlIcon());
+    EXPECT_DOUBLE_EQ(M::kIconSize, M::markCellWidth(20) - 2 * 20);
+    EXPECT_NEAR(1440, onScreen(bar->clock()).x + onScreen(bar->clock()).width, 1);
+    move(control.x + control.width / 2, 16);
+    EXPECT_EQ(shell::BarItem::Plate::Hovered, bar->controlIcon()->plateState());
+
+    // The ends of the slider, and past them.
+    bar->menuBar().setIconGap(2);
+    EXPECT_EQ(int(M::kMinIconGap), bar->menuBar().iconGap());
+    frame();
+    EXPECT_DOUBLE_EQ(M::markCellWidth(M::kMinIconGap), onScreen(bar->controlIcon()).width);
+    bar->menuBar().setIconGap(99);
+    EXPECT_EQ(int(M::kMaxIconGap), bar->menuBar().iconGap());
+    frame();
+    EXPECT_DOUBLE_EQ(M::markCellWidth(M::kMaxIconGap), onScreen(bar->controlIcon()).width);
+    // Back to where the release ships, the row measures exactly what it did before the
+    // setting existed.
+    bar->menuBar().setIconGap(M::kDefaultIconGap);
+    frame();
+    EXPECT_DOUBLE_EQ(shippedCell, onScreen(bar->controlIcon()).width);
+    EXPECT_DOUBLE_EQ(shippedClock, onScreen(bar->clock()).width);
 }
 
 // The bar's glass is the look's to change, like every other component's: a pack says

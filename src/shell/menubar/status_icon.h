@@ -78,6 +78,8 @@ protected:
     void layout() override;
 
 private:
+    // The end cell's insets, measured against the bar's own gap. See ClockItem::updateLook.
+    void applyInsets();
     BarLabel *m_label;
 };
 
@@ -108,7 +110,7 @@ class StopItem : public BarItem
 public:
     explicit StopItem(BarContext *bar);
 
-    double preferredWidth() const { return MenuBarMetrics::markCellWidth(); }
+    double preferredWidth() const { return MenuBarMetrics::markCellWidth(bar()->iconGap()); }
     void updateLook();
 
 protected:

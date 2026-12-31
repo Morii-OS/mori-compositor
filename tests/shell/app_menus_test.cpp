@@ -10,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 
@@ -33,6 +34,7 @@
 #include "shell/shell.h"
 #include "shell/shell_data.h"
 #include "shell/shell_host.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "shell/menubar/application_menu.h"
 #include "shell/menubar/bar_item.h"
@@ -42,6 +44,7 @@
 #include "temporary_directory.h"
 #include "ui/embedded_window.h"
 #include "ui/menu.h"
+#include "ui/theme.h"
 #include "wm/window.h"
 #include "wm/window_manager.h"
 
@@ -259,11 +262,15 @@ public:
     }
 
     bool lightContents() const override { return light; }
+    // The bar's gap, so a test can say what the leading end of the row is measured with.
+    // Left alone it is the number a bar with no setting draws.
+    double iconGap() const override { return gap; }
 
     std::unique_ptr<shell::ShellWindow> window;
     ui::View *slot = nullptr;
     shell::MenuBarAppMenus *appMenus = nullptr;
     bool light = false;
+    double gap = shell::MenuBarMetrics::kItemGap;
     int panelCloses = 0;
     int trayCloses = 0;
 
@@ -365,6 +372,8 @@ protected:
 
     void TearDown() override
     {
+        // The radius the shell's style holds is process-wide, like the real shell's.
+        shell::setMenuCornerRadius(std::nullopt);
         shell.reset();
         menuBar.reset();
         seat.shutdown();
@@ -541,6 +550,60 @@ TEST_F(AppMenusTest, TheBarLeadingCellDrawsTheMoriBloomForItsGround)
     EXPECT_EQ(1, std::count_if(view->children().begin(), view->children().end(), [](const auto &child) {
                   return child->name() == "brand";
               }));
+}
+
+TEST_F(AppMenusTest, TheBarSettingRoundsTheMenusAtTheLeadingEnd)
+{
+    const double themeRadius = ui::Theme::current().windowRadius;
+
+    // Nothing chosen, the menu the bar opens is what every menu in the toolkit has always
+    // been: the theme's own corners.
+    click(entryCentre(0).x(), 16);
+    ASSERT_NE(nullptr, view->openMenu());
+    EXPECT_DOUBLE_EQ(themeRadius, view->openMenu()->cornerRadius());
+    click(entryCentre(0).x(), 16);
+    ASSERT_FALSE(view->openMenu()->isOpen());
+
+    // Chosen, the menu at the bar's leading end takes the number the shell's style says the
+    // bar has - the same number the panels at its trailing end are drawn with, which are
+    // made by another component asking that same style. The row of menus opened from the
+    // left is not a second shape.
+    shell::setMenuCornerRadius(5);
+    click(entryCentre(0).x(), 16);
+    ASSERT_NE(nullptr, view->openMenu());
+    EXPECT_DOUBLE_EQ(5, view->openMenu()->cornerRadius());
+    EXPECT_NEAR(5, shell::componentRadius(shell::ShellComponent::MenubarPanel, 10), 1e-9);
+    EXPECT_NEAR(5, shell::componentRadius(shell::ShellComponent::ControlCenter, 12), 1e-9);
+    click(entryCentre(0).x(), 16);
+}
+
+// The gap the bar draws is the gap its leading end keeps as well: the Bloom's cell and the
+// title beside it are measured from the bar's number, so one slider spaces the whole row.
+TEST_F(AppMenusTest, TheBarsGapSpacesTheLeadingEnd)
+{
+    using M = shell::MenuBarMetrics;
+    ASSERT_EQ(M::kItemGap, bar->gap);
+    ASSERT_EQ(ui::RectF(0, 0, 40, 32), entryRect(0));
+
+    bar->gap = 20;
+    view->barChanged();
+    frame();
+    EXPECT_DOUBLE_EQ(M::markCellWidth(20), entryRect(0).width);
+    EXPECT_DOUBLE_EQ(M::cellSpacing(20), view->entry(0)->leftInset());
+    EXPECT_DOUBLE_EQ(M::brandCellWidth(20), entryRect(1).x);
+    // The ink is not part of the setting: 16 px, centred in the cell it was given.
+    const ui::RectF mark = view->entry(0)->children().front()->geometry();
+    EXPECT_DOUBLE_EQ(M::kBrandIconSize, mark.width);
+    EXPECT_DOUBLE_EQ((entryRect(0).width - M::kBrandIconSize) / 2, mark.x);
+
+    // Back to the shipped gap, the leading end measures what it did before the setting
+    // existed at all.
+    bar->gap = M::kItemGap;
+    view->barChanged();
+    frame();
+    EXPECT_EQ(ui::RectF(0, 0, 40, 32), entryRect(0));
+    EXPECT_EQ(6, view->entry(0)->leftInset());
+    EXPECT_EQ(40, entryRect(1).x);
 }
 
 TEST_F(AppMenusTest, TheSessionMenuOpensUnderItsPlateAndClosesOnASecondClick)

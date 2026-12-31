@@ -271,6 +271,21 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
         applyMenuCornerRadius();
         updateLook();
     }));
+    // The band's height is geometry alone. The window and the exclusive zone the window
+    // manager reserves take the new number, the row is measured again - its cells fill
+    // the band, so the plates and the ink re-centre themselves - and the bar's look is
+    // asked over, because the veil and the glass are fitted to the band's height.
+    m_subscriptions.push_back(m_menuBar->heightChanged.connect([this] {
+        updateGeometry();
+        layoutRow();
+        updateLook();
+    }));
+    // One gap for the whole row: every cell on both sides is measured again, the clients'
+    // surfaces are placed again, and the plates are drawn again.
+    m_subscriptions.push_back(m_menuBar->iconGapChanged.connect([this] {
+        layoutRow();
+        updateLook();
+    }));
     m_subscriptions.push_back(m_menuBar->darkModeChanged.connect([this] {
         // The item's label is the answer, so it moves with the appearance and not with
         // the click that asked for it.
@@ -334,10 +349,12 @@ void MenuBarWindow::updateGeometry()
     const Shell::Output *output = m_shell->output({});
     if (!output)
         return;
+    const int height = int(std::lround(barHeight()));
     m_window->setOutput(output->name);
-    m_window->setGeometry(base::Rect(output->bounds.x(), output->bounds.y(), output->bounds.width(),
-                                     MenuBarMetrics::kHeight));
-    m_window->setExclusiveZone(wm::ScreenEdge::Top, MenuBarMetrics::kHeight);
+    m_window->setGeometry(base::Rect(output->bounds.x(), output->bounds.y(), output->bounds.width(), height));
+    // The desktop is given back exactly what the band takes, so a taller bar moves the
+    // work area down by the same number rather than leaving a strip of dead ground.
+    m_window->setExclusiveZone(wm::ScreenEdge::Top, height);
     updateStatusItemLimits();
     applyGlass();
 }
@@ -348,8 +365,9 @@ void MenuBarWindow::updateStatusItemLimits()
     if (!items || !m_window)
         return;
     const base::Rect geometry = m_window->geometry();
+    const int height = int(std::lround(barHeight()));
     items->setBarOrigin(geometry.topLeft());
-    items->setLimits(MenuBarMetrics::kHeight, std::max(MenuBarMetrics::kHeight, geometry.width() / 3));
+    items->setLimits(height, std::max(height, geometry.width() / 3));
 }
 
 void MenuBarWindow::setWallpaper(Wallpaper *wallpaper)
@@ -380,6 +398,16 @@ double MenuBarWindow::cornerRadius() const
     if (!m_menuBar->hasCornerRadius())
         return ui::Theme::current().smallRadius;
     return double(m_menuBar->cornerRadius());
+}
+
+double MenuBarWindow::barHeight() const
+{
+    return double(m_menuBar->height());
+}
+
+double MenuBarWindow::iconGap() const
+{
+    return double(m_menuBar->iconGap());
 }
 
 bool MenuBarWindow::panelOpen() const
@@ -914,6 +942,10 @@ void MenuBarWindow::toggleControlMenu(StatusIcon *icon, MenuBar::Control control
     m_controlMenuIcon = icon;
     icon->setContextMenuPressed(true);
     menu.setAvailableGeometry(availableGeometry());
+    // One number for the bar and everything that hangs from it, at either end: this menu
+    // is drawn by the toolkit, which is asked here for the radius Settings ▸ Menu chose.
+    if (const std::optional<int> radius = menuCornerRadius())
+        menu.setCornerRadius(double(*radius));
     const ui::PointF below = icon->mapToWindow({icon->leftInset(),
                                                  icon->geometry().height + MenuBarMetrics::kMenuGap});
     menu.popupAt(icon->window(), below);

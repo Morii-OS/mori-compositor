@@ -37,6 +37,12 @@ public:
     // settings of its own and keeps the theme's small radius, which is the number
     // the shipped bar drew with.
     virtual double cornerRadius() const;
+    // The band's height and the gap between its marks, the other two numbers a person
+    // sets for this bar. A bar that is not the session's menu bar - the unlock screen's
+    // strip - has no Menu settings of its own and keeps the shipped pair, which is what
+    // that strip has always drawn.
+    virtual double barHeight() const { return MenuBarMetrics::kHeight; }
+    virtual double iconGap() const { return MenuBarMetrics::kItemGap; }
     ui::Color textColor() const;
     ui::Color menuTextColor() const;
     virtual void platePainted() {}
