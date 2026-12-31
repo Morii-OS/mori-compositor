@@ -844,6 +844,18 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
     EXPECT_FALSE(menuBar.isBackgroundShown());
     EXPECT_EQ(backgroundChanges, 1);
 
+    // The band's height and the gap between its marks are reached the same way, because
+    // Settings talks to the bar over this interface rather than writing its file.
+    int heightChanges = 0, gapChanges = 0;
+    auto heightChanged = menuBar.heightChanged.connect([&] { ++heightChanges; });
+    auto gapChanged = menuBar.iconGapChanged.connect([&] { ++gapChanges; });
+    settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setHeight", 40);
+    EXPECT_EQ(40, menuBar.height());
+    EXPECT_EQ(1, heightChanges);
+    settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setIconGap", 18);
+    EXPECT_EQ(18, menuBar.iconGap());
+    EXPECT_EQ(1, gapChanges);
+
     bool requested = false;
     auto subscription = menuBar.powerActions().requested.connect([&] { requested = true; });
     settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "requestReboot");
@@ -936,6 +948,57 @@ TEST(MenuBarTest, TheCornerRadiusIsKeptAndClamped)
     shell::MenuBar reloaded(sessionBus(), nullptr, nullptr, directory.filePath("shell.conf"));
     ASSERT_TRUE(test::runUntil([&] { return reloaded.hasCornerRadius(); }));
     EXPECT_EQ(int(shell::MenuBarMetrics::kMaxCornerRadius), reloaded.cornerRadius());
+}
+
+// The band's height and the gap between its marks are two more whole numbers of logical
+// pixels kept in the bar's own file and clamped the same way. Unlike the radius neither has
+// an "unset": both fall back to the bar's own shipped number rather than to a theme's, so a
+// bar that was never configured still has an answer, and it is the number it drew with
+// before these settings existed.
+TEST(MenuBarTest, TheHeightAndIconGapAreKeptAndClamped)
+{
+    test::TemporaryDirectory directory;
+    shell::MenuBar menuBar(sessionBus(), nullptr, nullptr, directory.filePath("shell.conf"));
+    EXPECT_EQ(shell::MenuBarMetrics::kDefaultHeight, menuBar.height());
+    EXPECT_EQ(shell::MenuBarMetrics::kDefaultIconGap, menuBar.iconGap());
+
+    int heights = 0;
+    int gaps = 0;
+    auto heightChanged = menuBar.heightChanged.connect([&] { ++heights; });
+    auto gapChanged = menuBar.iconGapChanged.connect([&] { ++gaps; });
+    menuBar.setHeight(40);
+    EXPECT_EQ(40, menuBar.height());
+    EXPECT_EQ(1, heights);
+    // The same number again is not a change the bar has to answer.
+    menuBar.setHeight(40);
+    EXPECT_EQ(1, heights);
+    menuBar.setIconGap(18);
+    EXPECT_EQ(18, menuBar.iconGap());
+    EXPECT_EQ(1, gaps);
+    // Past the slider is the end of the slider.
+    menuBar.setHeight(400);
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxHeight), menuBar.height());
+    menuBar.setHeight(10);
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMinHeight), menuBar.height());
+    menuBar.setIconGap(0);
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMinIconGap), menuBar.iconGap());
+    menuBar.setIconGap(999);
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxIconGap), menuBar.iconGap());
+    EXPECT_EQ(3, heights);
+    EXPECT_EQ(3, gaps);
+
+    shell::waitForFileThread();
+    base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMinHeight), saved.intValue("MenuBar/Height", -1));
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxIconGap), saved.intValue("MenuBar/IconGap", -1));
+
+    // A file another program wrote is pulled back into the slider's range rather than drawn
+    // as it was written.
+    directory.write("shell.conf", "[MenuBar]\nHeight=400\nIconGap=0\n");
+    shell::MenuBar reloaded(sessionBus(), nullptr, nullptr, directory.filePath("shell.conf"));
+    ASSERT_TRUE(test::runUntil([&] { return reloaded.height() != shell::MenuBarMetrics::kDefaultHeight; }));
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMaxHeight), reloaded.height());
+    EXPECT_EQ(int(shell::MenuBarMetrics::kMinIconGap), reloaded.iconGap());
 }
 
 TEST(MenuBarTest, ReadsTheBackgroundFromItsFile)

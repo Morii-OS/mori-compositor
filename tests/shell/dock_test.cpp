@@ -959,6 +959,76 @@ TEST(DockMetricsTest, BackgroundSizesLeaveTheIconsWhereTheIconSizePutThem)
     }
 }
 
+// The container is the icons' ground, so it has to grow out of it in every direction at
+// once. Spending the extra room mostly on the desktop side - which is what one fifth to
+// the dot side did - moved the icon row away from the screen edge by only a fifth of each
+// step while the container moved by the whole of it, so a dock made twice as thick ended
+// with its icons against the edge it floats off. Whatever the container gains, both sides
+// of the row gain it, and the row keeps the place it had inside the ground it stands on.
+TEST(DockMetricsTest, TheBackgroundGrowsFromTheIconsOutwards)
+{
+    for (int iconSize = shell::DockMetrics::kSmallestIconSize;
+         iconSize <= shell::DockMetrics::kLargestIconSize; ++iconSize) {
+        const int own = shell::DockMetrics::defaultBackgroundSize(iconSize);
+        const shell::DockMetrics shipped = shell::DockMetrics::forSizes(iconSize, own);
+        // Where the row sits inside its container at the size the icons draw for
+        // themselves. Everything below has to keep this, whatever the number becomes.
+        const int shippedOffset = (shipped.edgePadding + shipped.dotSize + shipped.dotGap) - shipped.outerPadding;
+        for (int background = own; background <= shell::DockSettings::kLargestBackgroundSize; ++background) {
+            const shell::DockMetrics metrics = shell::DockMetrics::forSizes(iconSize, background);
+            const int atEdge = metrics.edgePadding - shipped.edgePadding;
+            const int atOuter = metrics.outerPadding - shipped.outerPadding;
+            // Nothing is taken from one side to pay for the other, and neither side is
+            // given the step and the other nothing - one pixel is as uneven as it gets,
+            // because a pixel cannot always be shared.
+            EXPECT_LE(0, atEdge) << "background " << background << " icon " << iconSize;
+            EXPECT_LE(0, atOuter) << "background " << background << " icon " << iconSize;
+            EXPECT_LE(std::abs(atEdge - atOuter), 1) << "background " << background << " icon " << iconSize;
+            // And so the row does not travel: its distance from the middle of the
+            // container is the distance it had before the container was moved.
+            const int offset = (metrics.edgePadding + metrics.dotSize + metrics.dotGap) - metrics.outerPadding;
+            EXPECT_LE(std::abs(offset - shippedOffset), 1) << "background " << background << " icon " << iconSize;
+        }
+    }
+}
+
+// At the base icon size the shipped dock already centred its icons - 16 px of ground at
+// either side of the row - so that is the number every thicker container is held to
+// exactly, not approximately, across the whole of what the control can ask for.
+TEST(DockMetricsTest, TheIconsSitInTheMiddleOfTheContainerTheyAreGiven)
+{
+    const int iconSize = shell::DockMetrics::kBaseIconSize;
+    for (int background = shell::DockMetrics::defaultBackgroundSize(iconSize);
+         background <= shell::DockSettings::kLargestBackgroundSize; ++background) {
+        const shell::DockMetrics metrics = shell::DockMetrics::forSizes(iconSize, background);
+        const int middle = metrics.edgePadding + metrics.dotSize + metrics.dotGap + metrics.iconSize / 2;
+        EXPECT_LE(std::abs(2 * middle - metrics.thickness()), 1)
+                << "background " << background << ": icons end at " << middle << " of " << metrics.thickness();
+    }
+}
+
+// A container thinner than the icons' own dock has no ground left to share out. It keeps
+// its pixel of ground at either side and lets the bounce play outside it, rather than
+// centring the row by cutting into the icons or their dots.
+TEST(DockMetricsTest, AThinContainerStillHoldsItsIcons)
+{
+    for (int iconSize = shell::DockMetrics::kSmallestIconSize;
+         iconSize <= shell::DockMetrics::kLargestIconSize; ++iconSize) {
+        const int floor = shell::DockMetrics::minimumBackgroundSize(iconSize);
+        for (int background = shell::DockMetrics::kSmallestBackgroundSize; background < floor; ++background) {
+            const shell::DockMetrics metrics = shell::DockMetrics::forSizes(iconSize, background);
+            EXPECT_EQ(floor, metrics.thickness()) << "background " << background << " icon " << iconSize;
+            EXPECT_LE(shell::DockMetrics::kMinimumBackgroundPadding, metrics.edgePadding)
+                    << "background " << background << " icon " << iconSize;
+            EXPECT_LE(shell::DockMetrics::kMinimumBackgroundPadding, metrics.outerPadding)
+                    << "background " << background << " icon " << iconSize;
+            EXPECT_EQ(iconSize + metrics.dotSize + metrics.dotGap + 2 * shell::DockMetrics::kMinimumBackgroundPadding,
+                      metrics.thickness())
+                    << "background " << background << " icon " << iconSize;
+        }
+    }
+}
+
 // The point of the migration: a system that never chose a background keeps drawing the
 // dock it has always drawn, for every icon size either control can name and beyond it.
 TEST(DockMetricsTest, TheDefaultBackgroundReproducesTheIconDerivedDock)

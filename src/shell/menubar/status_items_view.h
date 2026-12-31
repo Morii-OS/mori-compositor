@@ -5,6 +5,7 @@
 #ifndef CUTEFISH_SHELL_MENUBAR_STATUS_ITEMS_VIEW_H_
 #define CUTEFISH_SHELL_MENUBAR_STATUS_ITEMS_VIEW_H_
 
+#include <algorithm>
 #include <functional>
 #include <vector>
 
@@ -20,6 +21,17 @@ class StatusItems;
 namespace cutefish::shell {
 
 class StatusItemSlot;
+
+// The clear space a slot keeps on each side of the client's surface, and therefore the
+// distance between two of them. It is the bar's own gap, so an item a client draws is as
+// far from its neighbour as two of the bar's own marks are and one slider spaces the whole
+// row rather than half of it; the plate's own half-plate is the floor, so a slot cannot
+// crowd a surface however tight the bar is set.
+inline double statusItemInset(const BarContext *bar)
+{
+    const double gap = bar ? bar->iconGap() : MenuBarMetrics::kItemGap;
+    return std::max(MenuBarMetrics::trailingInset(), gap);
+}
 
 // Items from cutefish_status_item_v1, in the window manager's order, newest
 // leftmost.
@@ -58,6 +70,9 @@ public:
 
     wm::StatusItem *item() const { return m_item; }
     void setItem(wm::StatusItem *item) { m_item = item; }
+    // The clear space follows the bar's gap, so it is re-read whenever the bar's
+    // settings changed.
+    void applyInsets();
     // In slot coordinates, on whole logical pixels in the window.
     ui::RectF itemRect() const;
 

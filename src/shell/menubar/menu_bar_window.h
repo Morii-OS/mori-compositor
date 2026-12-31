@@ -104,6 +104,12 @@ public:
     // setting is untouched. Every plate, the bar's own background and the blur under
     // them are asked for this one number.
     double cornerRadius() const override;
+    // The band's height and the gap between its marks, straight off the bar's own
+    // settings. Every cell, plate and blur in the bar is measured from these two, on the
+    // left and the right alike, so one slider moves the whole bar rather than one half of
+    // it.
+    double barHeight() const override;
+    double iconGap() const override;
     ui::Color fill() const { return m_fill; }
     bool panelOpen() const;
     void platePainted() override;

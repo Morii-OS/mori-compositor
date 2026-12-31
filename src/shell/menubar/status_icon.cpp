@@ -174,7 +174,7 @@ void StatusIcon::updateLook()
 
 double StatusIcon::preferredWidth() const
 {
-    return MenuBarMetrics::statusCellWidth(m_content->horizontalExtent().preferred);
+    return MenuBarMetrics::statusCellWidth(m_content->horizontalExtent().preferred, bar()->iconGap());
 }
 
 void StatusIcon::layout()
@@ -192,10 +192,19 @@ ClockItem::ClockItem(BarContext *bar)
     : BarItem(bar)
 {
     setName("clock");
-    setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::leadingInset());
+    applyInsets();
     m_label = addChild<BarLabel>();
     m_label->setFontFeatures({{"tnum", 1}});
     updateLook();
+}
+
+// The clock is the bar's end cell, and an end cell's outer inset is measured against the
+// bar's gap, so the number the gap slider sets moves the clock's ink as well as its
+// ground. It is applied whenever the bar's look is applied, because the gap is one of the
+// things that look is made of.
+void ClockItem::applyInsets()
+{
+    setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::leadingInset(bar()->iconGap()));
 }
 
 void ClockItem::setText(const std::string &text)
@@ -211,11 +220,12 @@ void ClockItem::setText(const std::string &text)
 
 double ClockItem::preferredWidth() const
 {
-    return MenuBarMetrics::clockCellWidth(m_label->sizeHint().width);
+    return MenuBarMetrics::clockCellWidth(m_label->sizeHint().width, bar()->iconGap());
 }
 
 void ClockItem::updateLook()
 {
+    applyInsets();
     m_label->setTextColor(bar()->textColor());
     m_label->setDropShadow(bar()->lightContents());
     barChanged();
@@ -252,7 +262,7 @@ void TextItem::setText(const std::string &text)
 
 double TextItem::preferredWidth() const
 {
-    return MenuBarMetrics::textCellWidth(m_label->sizeHint().width);
+    return MenuBarMetrics::textCellWidth(m_label->sizeHint().width, bar()->iconGap());
 }
 
 void TextItem::updateLook()

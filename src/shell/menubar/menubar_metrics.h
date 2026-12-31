@@ -39,6 +39,26 @@ struct MenuBarMetrics {
     // written as a second literal.
     static constexpr int kHeight = 32;
 
+    // The band's height is a setting of its own, MenuBar/Height in shell.conf, and the
+    // shipped 32 is its default. The range is what a band can actually be: below the
+    // floor a plate could not hold the mark it lights (a 24 px band leaves a 16 px plate,
+    // which is the mark itself, and that is as tight as the bar gets before it starts
+    // cutting ink), and above the ceiling the bar is taking ground off the desktop for
+    // nothing. Geometry only - the marks inside it stay 16 px and stay centred, which is
+    // why every height here keeps plateHeight() and the ink centred rather than scaling
+    // anything.
+    static constexpr int kMinHeight = 24;
+    static constexpr int kMaxHeight = 48;
+    static constexpr int kDefaultHeight = kHeight;
+
+    // A height outside the slider's range is pulled into it, like a corner radius: a bar
+    // that refuses to draw is worse than a bar that draws the nearest thing it was asked
+    // for, and shell.conf is a file other programs write.
+    static int clampHeight(int height)
+    {
+        return std::clamp(height, kMinHeight, kMaxHeight);
+    }
+
     // --- The ink ---
 
     // Menu-bar marks are 16 px wide and tall, the size the identity sheet
@@ -70,6 +90,32 @@ struct MenuBarMetrics {
     // Clear space a cell keeps on each side of its ink. Two neighbouring cells
     // therefore put 2 * kItemGap of ground between two marks.
     static constexpr double kItemGap = 12;
+    // The gap above is a setting of its own, MenuBar/IconGap in shell.conf, and the
+    // shipped 12 is its default. It is the bar's own rhythm: the space one cell keeps
+    // beside its ink, so two marks end up twice it apart, on both sides of the bar and
+    // from one end to the other. The floor is not 0 because a cell's plate overhangs its
+    // ink by kHighlightGap on each side; below 6 the plate would be narrower than the
+    // mark it is meant to light. The ceiling is where two marks are further apart than
+    // the bar is tall.
+    static constexpr int kMinIconGap = 6;
+    static constexpr int kMaxIconGap = 24;
+    static constexpr int kDefaultIconGap = 12;
+
+    static int clampIconGap(int gap)
+    {
+        return std::clamp(gap, kMinIconGap, kMaxIconGap);
+    }
+
+    // The share of a cell's gap that lies *inside* the plate, between the parts of one
+    // item. Half the gap is what made the shipped numbers read as one rhythm -
+    // kSmallSpacing is kItemGap / 2 - so a cell of ink plus two gaps always comes to the
+    // width the shipped bar drew, and a gap moved in Settings moves the marks and nothing
+    // else: not the ink, not the plate's overhang, not the text size.
+    static constexpr double cellSpacing(double gap)
+    {
+        return gap / 2.0;
+    }
+
     // The room a plate takes past its ink: half of it is the cell's own, half
     // belongs to the neighbour, so plates of neighbouring items abut instead of
     // overlapping.
@@ -86,13 +132,25 @@ struct MenuBarMetrics {
     // A cell holding a single 16 px mark: the mark, the room each side of it,
     // and the space that separates it from what shares the cell. This is the
     // width the status items, the tray items and the Stop buttons all take.
-    static constexpr double markCellWidth() { return kItemGap + kIconSize + 2 * kSmallSpacing; }
+    // `gap` is the bar's own IconGap; the default is the shipped 12, which every
+    // width below comes to at that gap, so an untouched bar measures exactly as
+    // it did before the setting existed.
+    static constexpr double markCellWidth(double gap = kItemGap)
+    {
+        return gap + kIconSize + 2 * cellSpacing(gap);
+    }
     // A cell holding a mark and whatever hangs off it - the battery's
     // percentage, the control centre's in-use dot. `content` is the width of
     // the row inside the cell.
-    static constexpr double statusCellWidth(double content) { return kItemGap + content + 2 * kSmallSpacing; }
+    static constexpr double statusCellWidth(double content, double gap = kItemGap)
+    {
+        return gap + content + 2 * cellSpacing(gap);
+    }
     // A text cell: the label with a cell's worth of ground each side of it.
-    static constexpr double textCellWidth(double textWidth) { return kItemGap + textWidth + 2 * kSmallSpacing; }
+    static constexpr double textCellWidth(double textWidth, double gap = kItemGap)
+    {
+        return gap + textWidth + 2 * cellSpacing(gap);
+    }
     // An end cell is not a cell in the middle of the row: its outer inset is the
     // edge margin less the plate's own overhang, so a lit end item's plate stops
     // short of the window's edge instead of running into it. The plate begins at
@@ -100,12 +158,15 @@ struct MenuBarMetrics {
     // from the edge - the margin, and half a plate again. These are the insets of
     // the clock at the bar's right; the Bloom at its left is not an end cell and
     // keeps the bar's ordinary cell instead, so its ink is one edge margin in.
-    static constexpr double leadingInset() { return kEdgeMargin - (kItemGap - kHighlightGap) / 2; }
+    static constexpr double leadingInset(double gap = kItemGap)
+    {
+        return kEdgeMargin - (gap - kHighlightGap) / 2;
+    }
     static constexpr double trailingInset() { return kHighlightGap / 2; }
     // The clock's cell: the label, the space to its panel, and the bar's edge.
-    static constexpr double clockCellWidth(double textWidth)
+    static constexpr double clockCellWidth(double textWidth, double gap = kItemGap)
     {
-        return kItemGap / 2 + textWidth + 2 * kSmallSpacing + kEdgeMargin;
+        return gap / 2 + textWidth + 2 * cellSpacing(gap) + kEdgeMargin;
     }
     // The one ink width that is an item's own shape rather than the bar's: a
     // battery shell is drawn wider than it is tall, and 1.2.0 gave it 6 more
@@ -132,7 +193,7 @@ struct MenuBarMetrics {
     // where the identity sheet puts it. Equal insets also centre the plate in the
     // cell, so a lit Bloom is inset from the window edge by the plate's own margin
     // rather than hanging off it.
-    static constexpr double brandCellWidth() { return markCellWidth(); }
+    static constexpr double brandCellWidth(double gap = kItemGap) { return markCellWidth(gap); }
 
     // --- The corner radius ---
 

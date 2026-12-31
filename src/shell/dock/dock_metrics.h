@@ -21,9 +21,6 @@ struct DockMetrics {
     // One pixel, because that is what the icon-derived dock kept at its smallest sizes:
     // anything larger would change how an existing setting looks.
     static constexpr int kMinimumBackgroundPadding = 1;
-    // The share of the free room left for the side the running dots sit on. 1/5 of the
-    // free room at any icon size reproduces the padding the icon-derived dock drew.
-    static constexpr double kEdgePaddingShare = 0.2;
     // The background's own end padding at the base size, and the background size it
     // belongs to; the end padding follows the container rather than the icons.
     static constexpr int kBaseLengthPadding = 16;
@@ -107,9 +104,23 @@ struct DockMetrics {
         const int rowExtent = metrics.iconSize + metrics.dotGap + metrics.dotSize;
         const int wanted = std::max(minimumBackgroundSize(iconSize), std::max(1, backgroundSize));
         const int free = std::max(2 * kMinimumBackgroundPadding, wanted - rowExtent);
-        int edge = std::max(kMinimumBackgroundPadding,
-                            int(std::floor(free * kEdgePaddingShare + 0.5)));
-        int outer = std::max(kMinimumBackgroundPadding, free - edge);
+        // The padding the icons drew on their own, and what this container has to hold.
+        // The difference between the two goes equally to both sides, and a container
+        // thinner than the icons' own dock gives it up equally from both sides too.
+        //
+        // That is what keeps the icons still. The dock is anchored at the screen's edge,
+        // so a container that spent its extra room on one side would slide the icon row
+        // along the bar as the number moved: at one fifth to the dot side, eight
+        // twentieths of every step went to the desktop side and the icons ended up
+        // hugging the screen edge however thick the dock was made. Shared out evenly,
+        // the container grows about the row and the row keeps the place it had inside it -
+        // the same number of pixels of ground at either side, at every value the slider
+        // can name. At the size the icons draw for themselves the difference is nil, so
+        // a dock nobody has moved is drawn pixel for pixel as it was.
+        const int extra = free - (metrics.edgePadding + metrics.outerPadding);
+        const int toEdge = int(std::floor(double(extra) / 2.0 + 0.5));
+        const int edge = std::max(kMinimumBackgroundPadding, metrics.edgePadding + toEdge);
+        const int outer = std::max(kMinimumBackgroundPadding, free - edge);
         metrics.edgePadding = edge;
         metrics.outerPadding = outer;
         metrics.lengthPadding = std::max(

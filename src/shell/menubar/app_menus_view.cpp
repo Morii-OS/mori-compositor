@@ -8,6 +8,7 @@
 
 #include "core/main_loop.h"
 #include "shell/shell.h"
+#include "shell/shell_style.h"
 #include "shell/menubar/bar_item.h"
 #include "shell/menubar/menu_bar.h"
 #include "ui/branding.h"
@@ -24,33 +25,51 @@ public:
         , m_row(row)
     {
         if (row.kind == AppMenusModel::Kind::Brand) {
-            // Equal insets, so the mark is centred in the cell and lands one edge
-            // margin from the window's edge wherever the bar starts at x = 0.
-            setInsets(MenuBarMetrics::kSmallSpacing, MenuBarMetrics::kSmallSpacing);
             setGlyphWidth(MenuBarMetrics::kBrandIconSize);
             m_mark = addChild<BarIcon>();
         } else {
-            setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
             m_label = addChild<BarLabel>();
             m_label->setText(row.title);
         }
+        applyInsets();
         updateLook();
     }
 
     const AppMenusModel::Row &row() const { return m_row; }
 
+    // The cell is the bar's own width for this ink at the gap the bar is drawing, which
+    // is why the titles on the left of the bar spread by the same number as the marks on
+    // the right rather than keeping a constant of their own.
     double preferredWidth() const
     {
         if (m_mark)
-            return MenuBarMetrics::brandCellWidth();
-        return MenuBarMetrics::textCellWidth(m_label->sizeHint().width);
+            return MenuBarMetrics::brandCellWidth(bar()->iconGap());
+        return MenuBarMetrics::textCellWidth(m_label->sizeHint().width, bar()->iconGap());
     }
 
     // The Bloom file being drawn, empty until the bar's ground is known.
     const std::string &markSource() const { return m_source; }
 
+    // Equal insets for the mark, so it is centred in the cell and lands one edge margin
+    // from the window's edge wherever the bar starts at x = 0. The share of the cell's gap
+    // that lies inside the plate is the bar's own, so the Bloom keeps the same rhythm as
+    // the marks at the bar's other end when the gap slider moves - at the shipped gap it
+    // is the shipped 6 again. This is applied whenever the bar's look is applied rather
+    // than once at construction, because the gap is one of the things that look is made of
+    // and an entry outlives the number it was built with.
+    void applyInsets()
+    {
+        if (m_mark) {
+            const double spacing = MenuBarMetrics::cellSpacing(bar()->iconGap());
+            setInsets(spacing, spacing);
+        } else {
+            setInsets(MenuBarMetrics::trailingInset(), MenuBarMetrics::trailingInset());
+        }
+    }
+
     void updateLook()
     {
+        applyInsets();
         if (m_mark) {
             // The ink is the master's own, so nothing here recolors the Bloom: the
             // only decision is which of the two inked files the ground asks for.
@@ -245,6 +264,13 @@ void AppMenusView::open(int index, bool keyboard)
         m_entries[i]->setChecked(int(i) == m_currentIndex);
 
     const ui::PointF at = entry->mapToWindow({entry->leftInset(), entry->geometry().height + MenuBarMetrics::kMenuGap});
+    // The bar's corners are one number and this menu is one of the surfaces that number
+    // owns. The panels at the bar's other end already take it from the shell's style; a
+    // menu at its leading end is drawn by the toolkit, which is asked here, so the row of
+    // menus a person opens from the left of the bar and the panels they open from the
+    // right are the same shape. Unset, the menu keeps the toolkit's own window radius.
+    if (const std::optional<int> radius = menuCornerRadius())
+        menu->setCornerRadius(double(*radius));
     menu->setAvailableGeometry(m_host.availableGeometry ? std::optional<ui::RectF>(m_host.availableGeometry())
                                                         : std::nullopt);
     menu->onNavigateLeft = [this] { step(-1); };
