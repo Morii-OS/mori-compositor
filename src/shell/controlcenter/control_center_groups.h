@@ -50,6 +50,14 @@ inline constexpr double kSliderFloor = 46;
 inline constexpr double kSessionFloor = 52;
 
 // A group's corner. A group no taller than twice this is round at both ends.
+//
+// The scale of corners lives in ui::Theme, and the body's own glass takes its panel
+// step; a group inside that glass is a joined pill, so how round it is follows from how
+// tall it is rather than from the scale. The tallest pill the body carries is
+// kRowHeight, 63 logical pixels, and a corner at half of that makes the row a pure
+// capsule, leaving the hairline between two of them and the neck below them no flat
+// edge to meet. tests/design-token-drift.py records this as the one corner the shell
+// still owns as a number, and fails a build in which it no longer is.
 inline constexpr double kRadius = 28;
 // Across a neck that joins two groups, and across one that joins two controls
 // standing side by side.
