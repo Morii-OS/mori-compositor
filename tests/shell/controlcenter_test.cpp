@@ -1134,7 +1134,9 @@ TEST_F(ControlCenterTest, TheControlCentreAssemblesItselfFromTheTopDown)
         }
     }
 
-    // Going out, the bottom leaves first.
+    // Going out, the bottom leaves first. This is everything the shell holds apart
+    // from the panel, which the glass keeps until it has faded.
+    const size_t others = shell->windows().size() - 1;
     center->closePanels();
     test::runFor(std::chrono::milliseconds(5));
     frames(std::chrono::milliseconds(48));
@@ -1142,11 +1144,27 @@ TEST_F(ControlCenterTest, TheControlCentreAssemblesItselfFromTheTopDown)
     const ui::View *held = sections.front().front();
     EXPECT_GT(held->opacity(), 0);
     EXPECT_LT(gone->opacity(), held->opacity());
-    frames(std::chrono::milliseconds(320));
-    for (const std::vector<ui::View *> &group : sections) {
-        for (ui::View *module : group)
-            EXPECT_DOUBLE_EQ(0, module->opacity()) << module;
+    // The same order all the way down: every group is further out than the one
+    // below it.
+    for (size_t i = 1; i < sections.size(); ++i)
+        EXPECT_GE(sections[i - 1].front()->opacity(), sections[i].front()->opacity()) << i;
+
+    // What the body looks like when it has all gone cannot be read off it: the
+    // controls are taken down with their window, which the glass keeps until it has
+    // faded. So it is the frames the panel is still drawn in that are measured - the
+    // bottom of the body is out of the way while the top still has something to
+    // give - and the window is gone by the end of the glass it waited for.
+    bool bottomLeftFirst = false;
+    for (int step = 0; step < 40 && shell->windows().size() > others; ++step) {
+        frames(std::chrono::milliseconds(16));
+        test::runFor(std::chrono::milliseconds(2));
+        if (shell->windows().size() <= others)
+            break;
+        if (gone->opacity() == 0 && held->opacity() > 0)
+            bottomLeftFirst = true;
     }
+    EXPECT_TRUE(bottomLeftFirst);
+    EXPECT_EQ(others, shell->windows().size());
 }
 
 // A person who asked for less motion is shown the panel where it is: whole at once,
