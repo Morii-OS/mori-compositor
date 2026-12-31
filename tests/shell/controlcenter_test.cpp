@@ -1396,20 +1396,20 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
             result.push_back(item.radius);
         return result;
     };
-    EXPECT_EQ((std::vector<double> {32, 32, 22, 22, 22, 32, 32, 32, 32, 22, 22}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 22, 22, 22, 32, 32, 32, 32, 32, 32, 32, 32, 22, 22}), radii());
     style.controlCenter.mediaRadius = 28;
     restyle(style);
-    EXPECT_EQ((std::vector<double> {32, 32, 28, 22, 22, 32, 32, 32, 32, 22, 22}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 28, 22, 22, 32, 32, 32, 32, 32, 32, 32, 32, 22, 22}), radii());
     style.controlCenter.moduleRadius.reset();
     restyle(style);
-    EXPECT_EQ((std::vector<double> {32, 32, 28, 16, 16, 32, 32, 32, 32, 16, 16}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 28, 16, 16, 32, 32, 32, 32, 32, 32, 32, 32, 16, 16}), radii());
 
     // Without wireless hardware Bluetooth's pill moves up; the square stays.
     services->hardware = false;
     services->changed();
     frame();
     const std::vector<render::BackdropItem> &fewer = window->surface()->backgroundBlurItems();
-    ASSERT_EQ(10u, fewer.size());
+    ASSERT_EQ(14u, fewer.size());
     EXPECT_EQ(base::RectF(0, 0, 140, 64), fewer[0].rect);
     EXPECT_EQ(base::RectF(152, 0, 140, 140), fewer[1].rect);
     EXPECT_EQ(bounds.height(), window->drawnBounds().height());
@@ -2163,7 +2163,7 @@ TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsSeparateModulesGlass)
     // And back into the pill, the modules there again.
     key(KEY_ESC);
     frames(std::chrono::milliseconds(500));
-    ASSERT_EQ(11u, surface->backgroundBlurItems().size());
+    ASSERT_EQ(15u, surface->backgroundBlurItems().size());
     EXPECT_EQ(bluetooth, surface->backgroundBlurItems()[1]);
 }
 
@@ -2315,8 +2315,10 @@ TEST_F(ControlCenterTest, DefaultPanelFollowsDeviceChangesWhileOpen)
     // With nothing left to answer for, the connections group goes rather than
     // shrinking to an empty row: the panel loses the group and the gap below it.
     const int gone = int(shell::groups::kRowHeight + shell::groups::kGap);
-    EXPECT_LT(window->drawnBounds().height(), full.height());
-    EXPECT_GT(window->drawnBounds().height(), full.height() - gone);
+    // The window's height follows the body as it is re-laid out rather than easing
+    // to it, so what it has lost within these frames is the group and its gap and
+    // nothing more.
+    EXPECT_EQ(full.height() - gone, window->drawnBounds().height());
     frames(std::chrono::milliseconds(420));
     EXPECT_EQ(base::Rect(full.x(), full.y(), 330, full.height() - gone), window->drawnBounds());
     EXPECT_EQ(base::Rect(0, 0, 330, full.height() - gone), window->surface()->backgroundBlurRect());
