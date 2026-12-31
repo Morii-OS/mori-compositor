@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 
@@ -1084,25 +1085,46 @@ TEST(DockMetricsTest, TheThinnestDockHugsItsIconsOnEverySide)
     }
 }
 
-// The dock is held by its middle, and the middle it is held by is the one the icons' own
-// dock already had: at the container nobody chose, the anchor is exactly where the
-// container has always been, gap and all, so an upgrade that changes no setting moves no
-// pixel. Everything else follows from the same number - the shell places the container
-// around it, so half of every step goes towards the edge of the screen and half away.
+// The dock is held by its middle, and the middle it is held by is the one the shipped dock
+// already had: at the container the base icons draw for themselves, the anchor is exactly
+// where the container has always been, gap and all, so an upgrade that changes no setting
+// moves no pixel. Everything else follows from the same number - the shell places the
+// container around it, so half of every step goes towards the edge of the screen and half
+// away, and only the edge itself stops it.
+//
+// The line does not depend on the icon size, which is the point of stating it apart from the
+// container. An anchor taken from the icons' own dock would climb as the icons grew, and the
+// container held at it - its corners, the band of screen it reserves, every window next to
+// that band - would climb with it. A person raising the icons asked for bigger icons, not for
+// a dock that moved.
 TEST(DockMetricsTest, TheDockIsHeldByItsOwnMiddle)
 {
-    for (int iconSize = shell::DockMetrics::kSmallestIconSize;
-         iconSize <= shell::DockMetrics::kLargestIconSize; ++iconSize) {
-        const int own = shell::DockMetrics::defaultBackgroundSize(iconSize);
-        for (int edgeSpacing = shell::DockSettings::kSmallestEdgeSpacing;
-             edgeSpacing <= shell::DockSettings::kLargestEdgeSpacing; ++edgeSpacing) {
-            const double middle = shell::DockMetrics::containerCentreFromEdge(iconSize, edgeSpacing);
-            // The old place of the shipped dock: the gap, then half of it.
-            EXPECT_DOUBLE_EQ(edgeSpacing + own / 2.0, middle) << "icon " << iconSize << " gap " << edgeSpacing;
-            // A whole number of pixels at an even container, so anchoring by the middle
-            // cannot land the container half a pixel off.
-            EXPECT_DOUBLE_EQ(0.0, std::fmod(middle, 0.5)) << "icon " << iconSize << " gap " << edgeSpacing;
-        }
+    const int base = shell::DockMetrics::defaultBackgroundSize(shell::DockMetrics::kBaseIconSize);
+    ASSERT_EQ(shell::DockMetrics::kBaseBackgroundSize, base);
+
+    for (int edgeSpacing = shell::DockSettings::kSmallestEdgeSpacing;
+         edgeSpacing <= shell::DockSettings::kLargestEdgeSpacing; ++edgeSpacing) {
+        const double middle = shell::DockMetrics::containerCentreFromEdge(edgeSpacing);
+        // The old place of the shipped dock: the gap, then half of it.
+        EXPECT_DOUBLE_EQ(edgeSpacing + base / 2.0, middle) << "gap " << edgeSpacing;
+        // A whole number of pixels at an even container, so anchoring by the middle cannot
+        // land the container half a pixel off.
+        EXPECT_DOUBLE_EQ(0.0, std::fmod(middle, 0.5)) << "gap " << edgeSpacing;
+
+        // The ground the shell leaves between the container and the edge of the screen is
+        // whatever holds the middle, and nothing takes it below the screen.
+        const auto ground = [middle](int thickness) {
+            return std::max(0.0, middle - thickness / 2.0);
+        };
+        // At the dock as it has always been drawn that ground is the gap it has always kept.
+        EXPECT_DOUBLE_EQ(double(edgeSpacing), ground(base));
+        // A thicker container spends half of what it asks for on the edge side, until the
+        // edge takes the rest back.
+        EXPECT_DOUBLE_EQ(double(edgeSpacing) + base / 4.0, ground(base / 2));
+        EXPECT_DOUBLE_EQ(0.0, ground(shell::DockMetrics::kLargestBackgroundSize)) << "gap " << edgeSpacing;
+        // And a thinner one closes up around its icons where they are rather than sliding the
+        // row down towards the edge it used to sit against.
+        EXPECT_DOUBLE_EQ(middle - 20.0, ground(40));
     }
 }
 

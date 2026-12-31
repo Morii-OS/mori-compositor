@@ -40,17 +40,25 @@ struct DockMetrics {
         return metrics.iconSize + metrics.dotSize + 2 * kMinimumBackgroundPadding;
     }
 
-    // The middle of the container, measured from the edge of the screen, in the dock the
-    // icons draw for themselves at this icon size and edge spacing. The shell anchors the
-    // dock here: a container made thicker or thinner than this grows out of the icons and
-    // back into them instead of sliding the whole dock along the ground it stands on.
+    // The line the container is held by, measured from the edge of the screen. The shell
+    // places the container around it, so a container made thicker or thinner grows out of
+    // the icons and back into them instead of sliding the whole dock along the ground it
+    // stands on, and the only thing that stops it growing towards the edge is the edge.
     //
-    // It is defined by the dock nobody has moved, which is why an upgrade moves no pixel:
-    // at the container the icons draw for themselves the middle is exactly where the
-    // container has always been, gap and all.
-    static double containerCentreFromEdge(int iconSize, int edgeSpacing)
+    // The line belongs to the dock as it has always been drawn, which is why an upgrade
+    // moves no pixel: at the container the base icons draw for themselves the middle is
+    // exactly where the container has always been, gap and all. It deliberately does *not*
+    // follow the icon size. Held by the icons' own dock, the middle would climb as the
+    // icons grew, and a person raising the icons - who asked for bigger icons and nothing
+    // else - would find the container, its corners and the band of screen it reserves
+    // dragged up the display with them. What it costs is the distance between the line and
+    // the middle of the dock an icon size draws for itself: a dock whose own container is
+    // thicker than the base is pulled towards the edge by at most the edge gap, because the
+    // edge is where that pull ends, and one whose own container is thinner is lifted by half
+    // the difference so that the glass closes around a row that stays where it was put.
+    static double containerCentreFromEdge(int edgeSpacing)
     {
-        return edgeSpacing + defaultBackgroundSize(iconSize) / 2.0;
+        return edgeSpacing + kBaseBackgroundSize / 2.0;
     }
 
     // The background's stored range: DockSettings refuses anything outside it, so a

@@ -535,7 +535,7 @@ int DockWindow::windowAcross(int thickness) const
 
 double DockWindow::panelCentre() const
 {
-    return DockMetrics::containerCentreFromEdge(m_metrics.iconSize, edgeGap());
+    return DockMetrics::containerCentreFromEdge(edgeGap());
 }
 
 double DockWindow::panelNearEdge(int thickness) const
