@@ -813,12 +813,12 @@ TEST_F(ControlCenterTest, AMaterialChangeRestylesTheOpenPanelsAndACornerChangeCl
     const compositor::Surface *network = center->popupWindow(Panel::Network)->surface();
     const render::GlassParams builtIn = network->glass();
 
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.menubarPanel.material.blur = 2;
     restyle(style);
     ASSERT_TRUE(center->isOpen(Panel::Network));
     EXPECT_FLOAT_EQ(shell::glassFixed(2), network->glass().blurSigma);
-    restyle({});
+    restyle(groupedStyle());
     EXPECT_EQ(builtIn, network->glass());
 
     style.menubarPanel.radius = 20;
