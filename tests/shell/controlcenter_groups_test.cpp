@@ -63,6 +63,46 @@ TEST(ControlCenterGroups, TheBodyIsOneColumnOfGroupsInTheReferencesOrder)
     EXPECT_NEAR(layout.windowHeight(), layout.height + 2 * groups::kInset, 0.001);
 }
 
+// The body's proportions are the reference sheet's, measured rather than remembered.
+// The sheet's own body is 389 wide; these ratios come out of it directly: a
+// two-control group 75 tall (0.193 of the width), the media group 112 (0.288), the
+// camera/battery group 126 (0.324), the two level groups 71 and 70 (0.183, 0.180), a
+// gap of 13 to 14 (0.035) and the room above the power row 22 (0.057).
+TEST(ControlCenterGroups, TheBodyKeepsTheReferencesProportions)
+{
+    const Layout layout = groups::build(Contents {});
+    const double width = groups::kWidth;
+    struct Measured {
+        Kind kind;
+        double ratio;
+    };
+    const std::vector<Measured> measured {
+            {Kind::Connections, 75 / 389},
+            {Kind::Media, 112 / 389},
+            {Kind::Appearance, 75 / 389},
+            {Kind::Privacy, 126 / 389},
+            {Kind::Brightness, 71 / 389},
+            {Kind::Sound, 70 / 389},
+            {Kind::Night, 75 / 389},
+            {Kind::Record, 75 / 389},
+    };
+    for (const Measured &want : measured) {
+        const Group *group = find(layout, want.kind);
+        ASSERT_TRUE(group) << int(want.kind);
+        EXPECT_NEAR(group->rect.height / width, want.ratio, 0.012) << int(want.kind);
+    }
+
+    // The gaps too. The power row is asked for slimmer than the sheet has it, so it is
+    // the one group checked against the sheet rather than matched to it: it must stay
+    // the slimmest thing in the body.
+    EXPECT_NEAR(groups::kGap / width, 13.5 / 389, 0.012);
+    EXPECT_NEAR(groups::kSessionGap / width, 22 / 389, 0.012);
+    const Group *session = find(layout, Kind::Session);
+    ASSERT_TRUE(session);
+    EXPECT_LT(session->rect.height / width, 75 / 389);
+    EXPECT_GT(session->rect.height / width, 0.15);
+}
+
 TEST(ControlCenterGroups, ThePowerRowStandsApartAndIsJoinedToNothing)
 {
     const Layout layout = groups::build(Contents {});

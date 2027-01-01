@@ -312,9 +312,12 @@ public:
     // As a separate module: slimmer than a cell. The row is four captions over four
     // glyphs, and a capsule that is taller than its words need reads as a card that
     // was sized by the grid rather than by what is in it.
-    static constexpr double kModuleHeight = 52;
-    // With the row, the glyphs give way too: 15 over 52 is what 18 over 64 was.
-    static constexpr double kIconSize = 15;
+    static constexpr double kModuleHeight = 48;
+    // With the row, the glyphs give way too: 14 over 48 is what 18 over 64 was. The
+    // body's own power row is groups::kSessionHeight (54), and the glyph stays at the
+    // same fraction of it, so the row is the slimmest thing in the panel at every
+    // width and at both sizes.
+    static constexpr double kIconSize = 14;
     static constexpr double kTextGap = 3;
     // What the row keeps free at each end, and between two buttons.
     static constexpr double kSidePadding = 10;

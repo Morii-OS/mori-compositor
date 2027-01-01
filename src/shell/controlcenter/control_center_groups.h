@@ -26,39 +26,46 @@ inline constexpr double kInset = 14;
 
 // Between two joined groups. The power row stands on its own at the bottom,
 // further off the rest and joined to nothing.
-inline constexpr double kGap = 12;
-inline constexpr double kSessionGap = 23;
+inline constexpr double kGap = 11;
+inline constexpr double kSessionGap = 19;
 // Two controls standing side by side are pills this far apart, their own neck
 // bridging the gap between them.
 inline constexpr double kPillGap = 6;
 
-// The groups' heights, as the reference has them at this width.
-inline constexpr double kRowHeight = 63;
+// The groups' heights, measured off the reference sheet and scaled onto this body.
+// The sheet's body is 389 wide and this one is kWidth (330), so each number below is
+// the measured one times 330/389. Measured, in the sheet's own pixels: a two-control
+// group 75, the media group 112, the camera/battery group 126, the two level groups
+// 71 and 70, the power row 70, the gap between groups 13 to 14, and the room above
+// the power row 22. The power row is the one height the sheet's ratio is not kept to:
+// it is asked for slimmer than the sheet has it, and its glyphs go with it - see
+// SessionTile::kIconSize.
+inline constexpr double kRowHeight = 64;
 inline constexpr double kMediaHeight = 95;
-inline constexpr double kPrivacyHeight = 108;
-inline constexpr double kSliderHeight = 55;
-inline constexpr double kSessionHeight = 60;
+inline constexpr double kPrivacyHeight = 107;
+inline constexpr double kSliderHeight = 60;
+inline constexpr double kSessionHeight = 56;
 
 // How far each may be pressed down when the screen is short of room: the gaps
 // close first, then every group shrinks towards its own floor.
 inline constexpr double kGapFloor = 8;
-inline constexpr double kSessionGapFloor = 14;
+inline constexpr double kSessionGapFloor = 13;
 inline constexpr double kRowFloor = 50;
-inline constexpr double kMediaFloor = 74;
-inline constexpr double kPrivacyFloor = 86;
-inline constexpr double kSliderFloor = 46;
-inline constexpr double kSessionFloor = 52;
+inline constexpr double kMediaFloor = 70;
+inline constexpr double kPrivacyFloor = 82;
+inline constexpr double kSliderFloor = 50;
+inline constexpr double kSessionFloor = 48;
 
 // A group's corner. A group no taller than twice this is round at both ends.
 //
 // The scale of corners lives in ui::Theme, and the body's own glass takes its panel
 // step; a group inside that glass is a joined pill, so how round it is follows from how
 // tall it is rather than from the scale. The tallest pill the body carries is
-// kRowHeight, 63 logical pixels, and a corner at half of that makes the row a pure
+// kRowHeight, 64 logical pixels, and a corner at half of that makes the row a pure
 // capsule, leaving the hairline between two of them and the neck below them no flat
 // edge to meet. tests/design-token-drift.py records this as the one corner the shell
 // still owns as a number, and fails a build in which it no longer is.
-inline constexpr double kRadius = 28;
+inline constexpr double kRadius = 32;
 // Across a neck that joins two groups, and across one that joins two controls
 // standing side by side.
 inline constexpr double kNeckWidth = 18;
