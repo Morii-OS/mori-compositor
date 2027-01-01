@@ -1366,10 +1366,10 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
     EXPECT_EQ(base::RectF(0, row + 152, 292, 56), items[13].rect);
     EXPECT_EQ(16, items[13].radius);
     EXPECT_FALSE(items[13].circular);
-    EXPECT_EQ(base::RectF(0, row + 220, 292, 64), items[14].rect);
+    EXPECT_EQ(base::RectF(0, row + 220, 292, 52), items[14].rect);
     EXPECT_EQ(16, items[14].radius);
     EXPECT_FALSE(items[14].circular);
-    EXPECT_EQ(row + 284, bounds.height());
+    EXPECT_EQ(row + 272, bounds.height());
     EXPECT_EQ(view->darkModeCard()->mapToWindow({0, 0}).x, items[5].rect.x());
     EXPECT_EQ(view->microphoneCard()->mapToWindow({0, 0}).x, items[8].rect.x());
     // Each wears the Control Center's own glass until the look gives the

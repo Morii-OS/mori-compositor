@@ -418,7 +418,7 @@ double ControlCenterView::separateHeight() const
     if (m_battery->isVisible())
         heights.push_back(CardItem::kHeight);
     if (m_session->isVisible())
-        heights.push_back(cell);
+        heights.push_back(m_session->heightForWidth(kSeparateWidth));
     double height = 0;
     for (double value : heights)
         height += value;
@@ -474,8 +474,12 @@ void ControlCenterView::layoutSeparate()
         m_battery->setGeometry({0, y, kSeparateWidth, CardItem::kHeight});
         y += CardItem::kHeight + gap;
     }
-    if (m_session->isVisible())
-        m_session->setGeometry({0, y, kSeparateWidth, cell});
+    if (m_session->isVisible()) {
+        // The power row is shorter than a cell; it stands on its own and the row
+        // above it keeps its distance from the row's real top edge.
+        const double height = m_session->heightForWidth(kSeparateWidth);
+        m_session->setGeometry({0, y, kSeparateWidth, height});
+    }
 }
 
 double ControlCenterView::radiusOf(const ui::View *module) const

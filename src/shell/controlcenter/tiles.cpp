@@ -927,6 +927,7 @@ public:
         m_caption = addChild<ui::Label>(std::move(caption));
         m_caption->setElide(ui::Label::Elide::Right);
         m_caption->setFontSize(ui::Theme::current().smallFontSize());
+        m_hover = std::make_unique<HoverFade>(this, [this](double) { requestPaint(); });
         setTracksHover(true);
     }
 
@@ -961,21 +962,28 @@ protected:
 
     void paint(ui::Painter &painter) override
     {
-        if (!isHovered())
+        // The affordance comes in under the pointer and goes out with it, as the
+        // chevron and a slider's knob do; a fill that appears with the hover is a
+        // flash, and four of them flashing at once across the row is worse.
+        const double strength = m_hover.value();
+        if (strength <= 0)
             return;
         const ui::RectF rect = localRect();
         const double height = std::max(0.0, rect.height - 2 * kVerticalInset);
         const double width = std::min(rect.width, std::max(SessionTile::kIconSize, m_caption->sizeHint().width)
                         + 2 * kContentPadding);
-        const ui::Color fill = m_owner->isModule() ? panel::moduleFillColor(m_owner, m_pressed && m_inside)
-                                                   : panel::plateColor(m_owner, m_pressed && m_inside);
+        const bool pressed = m_pressed && m_inside;
+        const ui::Color fill = m_owner->isModule() ? panel::moduleFillColor(m_owner, pressed)
+                                                   : panel::plateColor(m_owner, pressed);
+        // Held, the fill is itself; resting under the pointer it is a promise of it.
+        const double alpha = (pressed ? 1.0 : kRestStrength) * strength;
         painter.fillRoundedRect({(rect.width - width) / 2, (rect.height - height) / 2, width, height}, height / 2,
-                                fill);
+                                fill.withAlpha(fill.a / 255.0 * alpha));
     }
 
     void hoverChanged() override
     {
-        requestPaint();
+        m_hover.setShown(isHovered());
     }
 
     void pointerPress(const ui::PointerEvent &event) override
@@ -1014,10 +1022,14 @@ protected:
     }
 
 private:
+    // What the fill is worth under the pointer, before a press asks for all of it.
+    static constexpr double kRestStrength = 0.55;
+
     SessionTile *m_owner;
     std::string m_artwork;
     SvgIcon *m_icon;
     ui::Label *m_caption;
+    std::unique_ptr<HoverFade> m_hover;
     bool m_pressed = false;
     bool m_inside = false;
 };
