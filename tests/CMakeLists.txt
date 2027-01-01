@@ -387,6 +387,15 @@ add_test(NAME design-token-drift
     COMMAND ${CUTEFISH_TEST_LAUNCHER}
         ${CUTEFISH_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/design-token-drift.py)
 
+# The shell's glyphs - the menu bar's indicators, the Control Center's modules, the OSD's
+# volume and brightness art - are one set: one 16-unit canvas, one stroke weight, one ink per
+# tone, the same drawing in both tones. They arrived from three icon sets and drifted (46 of
+# the menu bar's names were a different drawing in each tone, the battery was green), so the
+# rule is a script and the script is a test. Stdlib Python and a read of data/shell.
+add_test(NAME shell-icon-set
+    COMMAND ${CUTEFISH_TEST_LAUNCHER}
+        ${CUTEFISH_PYTHON} ${PROJECT_SOURCE_DIR}/scripts/shell-icons.py --check)
+
 # The last test fails when a test left a process behind or ran outside the
 # launcher; ctest runs it after every other test, also when only some are
 # chosen.

@@ -309,10 +309,13 @@ public:
     };
 
     static constexpr double kHeight = panel::kCardHeight;
-    // As a separate module: one cell high.
-    static constexpr double kModuleHeight = panel::kModuleCell;
-    static constexpr double kIconSize = 18;
-    static constexpr double kTextGap = 4;
+    // As a separate module: slimmer than a cell. The row is four captions over four
+    // glyphs, and a capsule that is taller than its words need reads as a card that
+    // was sized by the grid rather than by what is in it.
+    static constexpr double kModuleHeight = 52;
+    // With the row, the glyphs give way too: 15 over 52 is what 18 over 64 was.
+    static constexpr double kIconSize = 15;
+    static constexpr double kTextGap = 3;
     // What the row keeps free at each end, and between two buttons.
     static constexpr double kSidePadding = 10;
     static constexpr double kCellGap = 4;

@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "base/dbus.h"
+#include "base/settings.h"
 #include "compositor/compositor.h"
 #include "core/main_loop.h"
 #include "compositor/surface.h"
@@ -25,6 +26,8 @@
 #include "render/renderer.h"
 #include "scene/node.h"
 #include "scene/scene.h"
+#include "shell/common/file_thread.h"
+#include "shell/controlcenter/cards.h"
 #include "shell/controlcenter/control_center.h"
 #include "shell/controlcenter/control_center_groups.h"
 #include "shell/controlcenter/control_center_view.h"
@@ -106,6 +109,13 @@ protected:
     void SetUp() override
     {
         shell::setShellDataDirectoryForTesting(CUTEFISH_SOURCE_DIR "/data/shell");
+        // Most of this suite measures the connected body, so it asks for the body
+        // rather than inheriting one: the built-in look draws separate modules, and
+        // TheBuiltInLookDrawsSeparateModules is what says so. The ask goes in once
+        // the shell exists: the shell's theme follower writes the style back while
+        // the shell is built, and with no theme in front of it that write is the
+        // built-in look, which would undo this one.
+        const ShellStyle body = groupedStyle();
         scene.setSize(kOutput.size());
         manager.setOutputBounds(kOutput);
         manager.setExclusiveZone(&dock, wm::ScreenEdge::Bottom, kDock);
@@ -114,6 +124,7 @@ protected:
         shell::ShellEnvironment environment {&compositor, &manager, &seat};
         environment.servicesSettings = directory.filePath("services.conf");
         shell = std::make_unique<shell::Shell>(environment);
+        restyle(body);
         shell->setApplications(std::make_unique<test::FakeApplications>());
         shell->setTaskWindows(std::make_unique<test::FakeTaskWindows>());
 
@@ -126,7 +137,8 @@ protected:
 
         auto fake = std::make_unique<FakeServices>();
         services = fake.get();
-        center = shell->addComponent(std::make_unique<shell::ControlCenter>(shell.get(), std::move(fake), nullptr));
+        center = shell->addComponent(std::make_unique<shell::ControlCenter>(shell.get(), std::move(fake), nullptr,
+                                                                           directory.filePath("shell.conf")));
         frame();
     }
 
@@ -167,6 +179,15 @@ protected:
             frameTime += 16;
             frame();
         }
+    }
+
+    // The connected body, on top of whatever else a test is asking about. A
+    // default ShellStyle now draws separate modules, so a test that measures the
+    // body has to say which of the two it means.
+    static ShellStyle groupedStyle(ShellStyle style = {})
+    {
+        style.controlCenter.modules = ModulesStyle::Grouped;
+        return style;
     }
 
     static PresenceStyle presence()
@@ -735,7 +756,7 @@ TEST_F(ControlCenterTest, TheBarsItemsOpenEveryPanel)
 
 TEST_F(ControlCenterTest, TheControlCenterAndTheBarsPanelsTakeTheirOwnStyles)
 {
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.radius = 22;
     style.controlCenter.material.saturation = 1.6;
     style.menubarPanel.radius = 12;
@@ -792,12 +813,12 @@ TEST_F(ControlCenterTest, AMaterialChangeRestylesTheOpenPanelsAndACornerChangeCl
     const compositor::Surface *network = center->popupWindow(Panel::Network)->surface();
     const render::GlassParams builtIn = network->glass();
 
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.menubarPanel.material.blur = 2;
     restyle(style);
     ASSERT_TRUE(center->isOpen(Panel::Network));
     EXPECT_FLOAT_EQ(shell::glassFixed(2), network->glass().blurSigma);
-    restyle({});
+    restyle(groupedStyle());
     EXPECT_EQ(builtIn, network->glass());
 
     style.menubarPanel.radius = 20;
@@ -901,7 +922,7 @@ TEST_F(ControlCenterTest, WithAPresenceTheControlCentersGlassComesAndGoesAndItsW
     test::runFor(std::chrono::milliseconds(5));
     const size_t windows = shell->windows().size();
 
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.presence = presence();
     restyle(style);
     int changes = 0;
@@ -1091,7 +1112,7 @@ TEST_F(ControlCenterTest, TheDevicesOwnControlsAnswerForTheDevice)
 // that is where it looks like it is can be clicked where it looks like it is.
 TEST_F(ControlCenterTest, TheControlCentreAssemblesItselfFromTheTopDown)
 {
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.presence = presence();
     restyle(style);
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
@@ -1282,6 +1303,125 @@ TEST_F(ControlCenterTest, ALookChangeMidwayLeavesTheControlCenterWholeAndItStill
     EXPECT_EQ(windows, shell->windows().size());
 }
 
+// What a machine with no look file gets: the modules themselves, standing on the
+// wallpaper. Nothing is drawn behind them as a panel of its own.
+TEST_F(ControlCenterTest, TheBuiltInLookDrawsSeparateModules)
+{
+    restyle(ShellStyle {});
+    EXPECT_EQ(ModulesStyle::Separate, shell::shellStyle().controlCenter.modules);
+    EXPECT_FALSE(shell::shellStyle().controlCenter.frost.spread);
+
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    shell::ShellWindow *window = center->popupWindow(Panel::ControlCenter);
+    ASSERT_NE(nullptr, window);
+    ASSERT_TRUE(center->controlCenterView()->isSeparate());
+    // The window's glass is the modules' blur, not a panel: it reaches nowhere
+    // past them.
+    const render::GlassParams glass = window->surface()->glass();
+    EXPECT_TRUE(glass.enabled);
+    EXPECT_EQ(0, glass.auraSpread);
+    EXPECT_FALSE(window->surface()->backgroundBlurItems().empty());
+    center->closePanels();
+    frames(std::chrono::milliseconds(320));
+    test::runFor(std::chrono::milliseconds(5));
+}
+
+// What the person keeps out of the Control Center is out of it: not drawn, asking
+// for no glass, and taking no room in the grid. What is kept is the panel.
+TEST_F(ControlCenterTest, TheCardsThePersonKeptAreTheOnesOnThePanel)
+{
+    ShellStyle style;
+    style.controlCenter.modules = ModulesStyle::Separate;
+    restyle(style);
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    shell::ShellWindow *window = center->popupWindow(Panel::ControlCenter);
+    ASSERT_NE(nullptr, window);
+    shell::ControlCenterView *view = center->controlCenterView();
+    const int full = window->drawnBounds().height();
+    const size_t glass = window->surface()->backgroundBlurItems().size();
+    ASSERT_TRUE(view->cameraCard()->isVisible());
+
+    // One disc out of two rows: it is gone, but the row it hung in is still a row,
+    // so the panel is no shorter for it.
+    center->setCardShown("camera", false);
+    frames(std::chrono::milliseconds(48));
+    EXPECT_FALSE(center->isCardShown(shell::cards::Camera));
+    EXPECT_FALSE(view->cameraCard()->isVisible());
+    EXPECT_EQ(glass - 1, window->surface()->backgroundBlurItems().size());
+    EXPECT_EQ(full, window->drawnBounds().height());
+
+    // Out as far as the discs' second row: the row goes with them.
+    for (const char *name : {"microphone", "screenshot", "record"})
+        center->setCardShown(name, false);
+    frames(std::chrono::milliseconds(48));
+    EXPECT_EQ(full - int(shell::panel::kModuleCell + shell::panel::kModuleGap), window->drawnBounds().height());
+
+    // Back they come, and the panel is what it was.
+    for (const char *name : {"camera", "microphone", "screenshot", "record"})
+        center->setCardShown(name, true);
+    frames(std::chrono::milliseconds(48));
+    EXPECT_EQ(full, window->drawnBounds().height());
+    EXPECT_EQ(glass, window->surface()->backgroundBlurItems().size());
+    EXPECT_TRUE(view->cameraCard()->isVisible());
+
+    // A name that is nobody's card changes nothing.
+    center->setCardShown("the-moon", false);
+    EXPECT_TRUE(view->cameraCard()->isVisible());
+
+    center->closePanels();
+    frames(std::chrono::milliseconds(320));
+    test::runFor(std::chrono::milliseconds(5));
+}
+
+// A Control Center emptied in Settings has no module to draw, so it does not open
+// rather than hang an empty sheet of glass over the wallpaper.
+TEST_F(ControlCenterTest, AnEmptiedControlCenterHasNothingToShow)
+{
+    for (const shell::cards::Info &info : shell::cards::kInfo)
+        center->setCardShown(info.name, false);
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
+    EXPECT_EQ(nullptr, center->popupWindow(Panel::ControlCenter));
+
+    // One card back and it is a panel again, holding that card and no other.
+    center->setCardShown("dark-mode", true);
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
+    shell::ControlCenterView *view = center->controlCenterView();
+    EXPECT_TRUE(view->darkModeCard()->isVisible());
+    EXPECT_FALSE(view->wirelessCard()->isVisible());
+    EXPECT_FALSE(view->cameraCard()->isVisible());
+    EXPECT_FALSE(view->session()->isVisible());
+    center->closePanels();
+    frames(std::chrono::milliseconds(320));
+    test::runFor(std::chrono::milliseconds(5));
+}
+
+// The cards are kept in shell.conf, which the panel owns: the next session starts
+// with the same ones, and a card nobody spoke about keeps the shipped answer.
+TEST_F(ControlCenterTest, ThePanelRemembersWhichCardsWereKeptOut)
+{
+    center->setCardShown("battery", false);
+    center->setCardShown("dark-mode", false);
+    shell::waitForFileThread();
+
+    const base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_FALSE(saved.boolValue("ControlCenter/ShowBattery", true));
+    EXPECT_FALSE(saved.boolValue("ControlCenter/ShowDarkMode", true));
+    EXPECT_TRUE(saved.boolValue("ControlCenter/ShowCamera", true));
+    EXPECT_FALSE(saved.contains("ControlCenter/ShowCamera"));
+
+    shell::ControlCenter reloaded(shell.get(), std::make_unique<FakeServices>(), nullptr,
+                                 directory.filePath("shell.conf"));
+    EXPECT_FALSE(reloaded.isCardShown(shell::cards::Battery));
+    EXPECT_FALSE(reloaded.isCardShown(shell::cards::DarkMode));
+    EXPECT_TRUE(reloaded.isCardShown(shell::cards::Camera));
+}
+
 TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
 {
     ShellStyle style;
@@ -1336,10 +1476,10 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
     EXPECT_EQ(base::RectF(0, row + 152, 292, 56), items[13].rect);
     EXPECT_EQ(16, items[13].radius);
     EXPECT_FALSE(items[13].circular);
-    EXPECT_EQ(base::RectF(0, row + 220, 292, 64), items[14].rect);
+    EXPECT_EQ(base::RectF(0, row + 220, 292, 52), items[14].rect);
     EXPECT_EQ(16, items[14].radius);
     EXPECT_FALSE(items[14].circular);
-    EXPECT_EQ(row + 284, bounds.height());
+    EXPECT_EQ(row + 272, bounds.height());
     EXPECT_EQ(view->darkModeCard()->mapToWindow({0, 0}).x, items[5].rect.x());
     EXPECT_EQ(view->microphoneCard()->mapToWindow({0, 0}).x, items[8].rect.x());
     // Each wears the Control Center's own glass until the look gives the
@@ -1534,7 +1674,7 @@ TEST_F(ControlCenterTest, SeparateModulesDrawTheirContentsAtTheirOwnSizes)
     center->closePanels();
 
     // Grouped, a page keeps its plain link and its capsule slider.
-    restyle({});
+    restyle(groupedStyle());
     center->openPanel(Panel::Volume, bar.get(), item(293));
     frame();
     auto *panel = dynamic_cast<shell::VolumePanel *>(center->statusPanel(Panel::Volume));
@@ -1562,9 +1702,16 @@ TEST_F(ControlCenterTest, EachSeparateModulesLensFitsItsSize)
     ASSERT_EQ(16u, items.size());
     const render::GlassParams module = shell::panel::moduleGlass();
     // The pills, the sliders and the circles wear the module's material.
-    // The rows below the discs are modules too, in the same material.
-    for (size_t i : {1u, 2u, 4u, 5u, 6u, 9u, 14u, 15u})
+    // The charge row is a module too, in the same material.
+    for (size_t i : {1u, 2u, 4u, 5u, 6u, 9u, 14u})
         EXPECT_EQ(module, *items[i].glass) << i;
+    // The session row is sized by its words, so it is now shorter than the look's
+    // lens over a module: like the small capsule it keeps that lens within itself.
+    EXPECT_EQ(center->controlCenterView()->glassOf(center->controlCenterView()->session()),
+              *items[15].glass);
+    EXPECT_LT(items[15].glass->displacement, module.displacement);
+    EXPECT_EQ(module.bevel, items[15].glass->bevel);
+    EXPECT_EQ(module.tintAlpha, items[15].glass->tintAlpha);
     // The media module, the largest, takes the look's wider lens over it.
     const render::GlassParams media = *items[3].glass;
     EXPECT_EQ(base::RectF(152, 38, 140, 140), items[3].rect);
@@ -1591,9 +1738,9 @@ TEST_F(ControlCenterTest, EachSeparateModulesLensFitsItsSize)
 
 TEST_F(ControlCenterTest, GroupedModulesDrawNoGlassOfTheirOwn)
 {
-    // Module and frost values alone change nothing: the modules stay tiles
-    // on the one panel.
-    ShellStyle style;
+    // On the body, module and frost values alone change nothing: the modules stay
+    // tiles on the one panel.
+    ShellStyle style = groupedStyle();
     style.controlCenter.module.refraction = 20;
     style.controlCenter.frost = {2.0, 120.0, 0.1};
     restyle(style);
@@ -1871,7 +2018,7 @@ TEST_F(ControlCenterTest, ChangingHowTheModulesAreDrawnClosesTheControlCenter)
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     EXPECT_EQ(292, center->popupWindow(Panel::ControlCenter)->drawnBounds().width());
-    restyle({});
+    restyle(groupedStyle());
     test::runFor(std::chrono::milliseconds(5));
     EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
 }
@@ -1993,7 +2140,7 @@ TEST_F(ControlCenterTest, ADetailPageSlidesOverSeparateModulesOnThePanelsGlass)
 
 TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsTileOnTheOnePanel)
 {
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.details = DetailsStyle::FromModule;
     restyle(style);
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
@@ -2182,7 +2329,7 @@ TEST_F(ControlCenterTest, AHeldSliderKnobStaysSolidUntilTheLookLiftsItIntoALens)
     release();
     frames(std::chrono::milliseconds(300));
 
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.knob = KnobStyle::Lens;
     restyle(style);
     ASSERT_TRUE(center->isOpen(Panel::ControlCenter));

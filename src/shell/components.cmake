@@ -140,6 +140,7 @@ add_library(cutefish-shell-controlcenter STATIC
     src/shell/controlcenter/control_center_groups.h
     src/shell/controlcenter/control_center_reveal.h
     src/shell/controlcenter/control_center_services.h
+    src/shell/controlcenter/cards.h
     src/shell/controlcenter/control_center_view.cpp
     src/shell/controlcenter/control_center_view.h
     src/shell/controlcenter/level_slider.cpp

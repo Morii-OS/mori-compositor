@@ -8,16 +8,23 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/geometry.h"
 #include "base/signal.h"
 #include "core/look.h"
 #include "render/glass.h"
+#include "shell/controlcenter/cards.h"
 #include "shell/controlcenter/control_center_services.h"
 #include "shell/shell.h"
 #include "shell/menubar/menu_bar_panels.h"
 #include "ui/geometry.h"
+
+namespace cutefish::base::dbus {
+class Object;
+} // namespace cutefish::base::dbus
 
 namespace cutefish::ui {
 class Window;
@@ -40,14 +47,27 @@ class StatusPanelView;
 class ControlCenter : public Component, public MenuBarPanels, public MenuBarIndicators
 {
 public:
-    // `powerActions` may be null (no power dialog).
-    ControlCenter(Shell *shell, std::unique_ptr<ControlCenterServices> services, PowerActions *powerActions);
+    // `powerActions` may be null (no power dialog). `settingsPath` empty is the
+    // session's own shell.conf, which remembers the cards the person kept.
+    ControlCenter(Shell *shell, std::unique_ptr<ControlCenterServices> services, PowerActions *powerActions,
+                  std::string settingsPath = {});
     ~ControlCenter() override;
 
     // `capture` may be null, which leaves the panel with no capture controls.
     static std::unique_ptr<ControlCenter> create(Shell *shell, MenuBar &menuBar,
                                                  NotificationSettings *notifications,
-                                                 ScreenCapture *capture = nullptr);
+                                                 ScreenCapture *capture = nullptr,
+                                                 std::string settingsPath = {});
+
+    // `org.cutefish.ControlCenter`, which is how Settings turns a card on or off
+    // in the running desktop.
+    bool registerService();
+
+    // Turns one card in or out, by the name cards::kInfo gives it - anything
+    // else is nobody's card and changes nothing. The panel remembers it in
+    // shell.conf the way the menu bar remembers its own cells.
+    void setCardShown(std::string_view name, bool shown);
+    bool isCardShown(cards::Id card) const { return m_cards[size_t(card)]; }
 
     bool hasPanel(Panel panel) const override;
     void openPanel(Panel panel, ShellWindow *bar, const base::Rect &anchor) override;
@@ -140,6 +160,10 @@ private:
     double detailMaximumHeight() const;
     void fitToWorkArea(Panel panel);
     void updatePower();
+    // The cards shell.conf remembers, and the same answer to every Control
+    // Center on the screen.
+    void loadCards();
+    void applyCards();
 
     Shell *m_shell;
     std::unique_ptr<ControlCenterServices> m_services;
@@ -151,12 +175,17 @@ private:
     // The look's radii the open panels were made with.
     std::optional<double> m_panelRadius;
     std::optional<double> m_centerRadius;
-    ModulesStyle m_modules = ModulesStyle::Grouped;
+    ModulesStyle m_modules = ModulesStyle::Separate;
     PanelAppearance m_appearance = PanelAppearance::Follow;
     std::string m_icons;
     Audio m_audio;
     Network m_network;
     Bluetooth m_bluetooth;
+    // Empty is the session's own shell.conf.
+    std::string m_settingsPath;
+    // The cards the person kept, as the last read left them.
+    std::array<bool, size_t(cards::kCount)> m_cards = cards::allShown();
+    std::unique_ptr<base::dbus::Object> m_service;
     std::vector<base::Subscription> m_subscriptions;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

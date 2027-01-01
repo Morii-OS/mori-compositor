@@ -219,9 +219,12 @@ std::optional<PresenceStyle> presence(const Value &value)
 constexpr Range kFrostSpread {0, 240};
 constexpr Range kFrostShade {0, 0.5};
 
+// Separate unless the look says otherwise: the Control Center is a set of modules
+// over the wallpaper, not a tray standing on a panel of its own. A look that wants
+// the connected body says `"modules": "grouped"`.
 ModulesStyle modulesStyle(const Value &value)
 {
-    return value.isString() && value.toString() == "separate" ? ModulesStyle::Separate : ModulesStyle::Grouped;
+    return value.isString() && value.toString() == "grouped" ? ModulesStyle::Grouped : ModulesStyle::Separate;
 }
 
 DetailsStyle detailsStyle(const Value &value)
