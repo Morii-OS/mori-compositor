@@ -22,3 +22,5 @@ const cutefish::core::LogCategory cfCompositor("cutefish.compositor");
 const cutefish::core::LogCategory cfInput("cutefish.input");
 const cutefish::core::LogCategory cfInputTransitions("cutefish.input.transitions");
 const cutefish::core::LogCategory cfCursorTransitions("cutefish.cursor.transitions");
+// The names the shell owns on the session bus: the bar, the dock, the launcher, the panel.
+const cutefish::core::LogCategory cfShellServices("cutefish.shell.services");

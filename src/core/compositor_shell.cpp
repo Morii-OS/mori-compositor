@@ -124,6 +124,10 @@ constexpr int kSwitcherPreloadDelayMs = 3000;
 // them. A session bus comes up in well under a second; this is only the pace of
 // the asking, and waiting longer just means a slower desktop.
 constexpr int kShellServiceRetryMs = 500;
+// How many times it asks again once the bus says it is ready. A refusal from a
+// ready bus is usually permanent - another client owns the name - so this is the
+// allowance for the ones that are not, and it is short so the log stays readable.
+constexpr int kShellServiceRetryRounds = 20;
 
 std::vector<std::string> withExecutables(std::vector<std::string> builtIn,
                                          const std::vector<std::string> &added)
@@ -946,15 +950,40 @@ void CompositorShell::registerShellServices()
     // the bus while it is missing, so the wait says nothing in the log either. A
     // name that another client already owns - a notification server from the
     // session's toolkit, say - is not something to go asking for again forever.
+    //
+    // What is waited for is the handshake rather than the socket. sd-bus answers
+    // a name request made before the handshake finished with an error, so asking
+    // while the connection is merely open loses every name at once, and the
+    // retry as it was stopped the moment it found a connection to ask. Measured on
+    // a 1.4.3 session on 2027-01-01: nine names lost at 10:20:55, eight warnings,
+    // and a desktop that answered to nothing for the rest of the session.
     base::dbus::Connection *bus = base::dbus::Connection::session(mainLoop());
-    if (!bus || !bus->isUsable()) {
+    if (!bus || !bus->isReady()) {
         m_serviceRetry.setSingleShot(true);
         m_serviceRetry.onTimeout = [this] { registerShellServices(); };
         m_serviceRetry.start(std::chrono::milliseconds(kShellServiceRetryMs));
         return;
     }
-    m_shellServiceRegistration();
+    if (m_shellServiceRegistration()) {
+        m_serviceRetry.stop();
+        m_serviceRetryRounds = 0;
+        return;
+    }
+    // Ready and still refused. Some of those refusals are permanent - a name
+    // another client owns - and asking forever would log a warning every half
+    // second for the rest of the session, so this asks for a bounded while and
+    // then says what it could not get, once.
+    if (m_serviceRetryRounds++ < kShellServiceRetryRounds) {
+        m_serviceRetry.setSingleShot(true);
+        m_serviceRetry.onTimeout = [this] { registerShellServices(); };
+        m_serviceRetry.start(std::chrono::milliseconds(kShellServiceRetryMs));
+        return;
+    }
+    CF_WARNING(cfShellServices)
+            << "The session bus is ready but will not give the shell every name it asked for; the parts "
+               "behind the names it refused do not answer until the session is started again";
     m_serviceRetry.stop();
+    m_serviceRetryRounds = 0;
 }
 
 shell::ScreenCaptureServices CompositorShell::screenCaptureServices(shell::DockWindow *dockWindow,
