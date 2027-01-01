@@ -214,7 +214,10 @@ def source_canvas(root: ET.Element) -> tuple[float, float, float]:
     else:
         draw_width = number(attribute(root, "width")) or GRID
         draw_height = number(attribute(root, "height")) or GRID
-    scale = GRID / draw_height
+    # The scale is rounded before anything is derived from it: it goes into the file as a
+    # `scale()` string, and a stroke-width worked out from a double the file cannot spell
+    # would come back a digit different next time the script ran.
+    scale = round(GRID / draw_height, 6)
     return draw_width * scale, draw_height * scale, scale
 
 
