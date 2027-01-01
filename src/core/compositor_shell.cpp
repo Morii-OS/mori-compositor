@@ -120,6 +120,10 @@ namespace cutefish::core {
 
 namespace {
 constexpr int kSwitcherPreloadDelayMs = 3000;
+// How often the shell asks again for its bus names while the bus will not give
+// them. A session bus comes up in well under a second; this is only the pace of
+// the asking, and waiting longer just means a slower desktop.
+constexpr int kShellServiceRetryMs = 500;
 
 std::vector<std::string> withExecutables(std::vector<std::string> builtIn,
                                          const std::vector<std::string> &added)
@@ -905,16 +909,52 @@ void CompositorShell::initShell()
     m_shellSubscriptions.push_back(history.rowsRemoved.connect([refresh](int, int) { refresh(); }));
     m_shellSubscriptions.push_back(history.modelReset.connect(refresh));
     if (!m_options.noDrm) {
-        osd->registerService();
-        dockService->registerService();
-        clipboard->history().registerService();
-        screenshot->registerService();
         secrets->start();
-        notifications->registerServices();
-        launchpadService->registerService();
-        menuBarService->registerServices();
-        controlCenter->registerService();
+        // Every one of these owns a bus name the rest of the desktop drives the
+        // shell through: the bar, the dock, the launcher, the on-screen levels,
+        // the screenshotter, the clipboard, the notifications and the Control
+        // Center. The session's own bus is started by logind at the same moment
+        // the session is, so a compositor that starts fast - or one that starts
+        // while its user's bus is otherwise not reachable - asks for all nine
+        // names and gets none of them, and then the desktop it draws answers to
+        // nothing for the rest of the session: no menu bar, no launcher, no
+        // Settings from the bar, and no Control Center behind any of it. So the
+        // registration is kept and repeated until the bus says yes, which costs
+        // one timer while the bus is missing and nothing at all when it is there.
+        m_shellServiceRegistration = [osd, dockService, clipboard, screenshot, launchpadService, menuBarService,
+                                      notifications, controlCenter] {
+            const bool bar = menuBarService->registerServices();
+            const bool center = controlCenter->registerService();
+            const bool levels = osd->registerService();
+            const bool dock = dockService->registerService();
+            const bool history = clipboard->history().registerService();
+            const bool capture = screenshot->registerService();
+            const bool launchpad = launchpadService->registerService();
+            const bool notices = notifications->registerServices();
+            return bar && center && levels && dock && history && capture && launchpad && notices;
+        };
+        registerShellServices();
     }
+}
+
+void CompositorShell::registerShellServices()
+{
+    if (!m_shellServiceRegistration)
+        return;
+    // A bus that is not there is the case worth waiting for: everything the
+    // shell exports goes with it and comes back with it, and nothing is asked of
+    // the bus while it is missing, so the wait says nothing in the log either. A
+    // name that another client already owns - a notification server from the
+    // session's toolkit, say - is not something to go asking for again forever.
+    base::dbus::Connection *bus = base::dbus::Connection::session(mainLoop());
+    if (!bus || !bus->isUsable()) {
+        m_serviceRetry.setSingleShot(true);
+        m_serviceRetry.onTimeout = [this] { registerShellServices(); };
+        m_serviceRetry.start(std::chrono::milliseconds(kShellServiceRetryMs));
+        return;
+    }
+    m_shellServiceRegistration();
+    m_serviceRetry.stop();
 }
 
 shell::ScreenCaptureServices CompositorShell::screenCaptureServices(shell::DockWindow *dockWindow,
@@ -1502,6 +1542,9 @@ CompositorShell::~CompositorShell()
     // textures before the renderer.
     m_secureScene.setPictureLoader({});
     m_wallpaper = nullptr;
+    // The names belong to the shell, and so does the timer asking for them.
+    m_shellServiceRegistration = nullptr;
+    m_serviceRetry.stop();
     m_shell.reset();
     m_windowCycle.reset();
     m_inputManager.setGestureFilter(nullptr);
