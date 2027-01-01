@@ -871,7 +871,8 @@ void CompositorShell::initShell()
     m_shellSubscriptions.push_back(screenshot->recordingChanged.connect(
             [bar, screenshot] { bar->setRecording(screenshot->isRecording()); }));
     auto *controlCenter = m_shell->addComponent(
-            shell::ControlCenter::create(m_shell.get(), bar->menuBar(), &notifications->notifications().settings()));
+            shell::ControlCenter::create(m_shell.get(), bar->menuBar(), &notifications->notifications().settings(),
+                                         screenshot));
     bar->addPanels(controlCenter);
     bar->setIndicators(controlCenter);
     m_shellSubscriptions.push_back(controlCenter->vpnFailed.connect(

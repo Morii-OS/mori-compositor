@@ -165,9 +165,15 @@ public:
     double heightForWidth(double width) const override;
     ui::SizeF sizeHint() const override;
     // A title over a slider as the tile has them, `width` wide in all, with
-    // `trailing` kept free at the title's end; and how tall that is.
-    static void layoutTitled(ui::Label *title, LevelSlider *slider, double width, double scale, double trailing = 0);
+    // `trailing` kept free at the title's end; and how tall that is. Given a
+    // `height`, the pair is centred in it, and where the place is shorter than
+    // the pair its padding gives way rather than the pair hanging over the edge
+    // of the group it stands in.
+    static void layoutTitled(ui::Label *title, LevelSlider *slider, double width, double scale, double trailing = 0,
+                             double height = 0);
     static double titledHeight(const ui::Label *title, double scale);
+    // The padding `layoutTitled` ends up using for a pair of `height`.
+    static double titledPadding(const ui::Label *title, double height);
 
     std::function<void()> onDetail;
 

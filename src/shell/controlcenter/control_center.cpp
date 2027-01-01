@@ -167,9 +167,10 @@ ControlCenter::~ControlCenter()
 }
 
 std::unique_ptr<ControlCenter> ControlCenter::create(Shell *shell, MenuBar &menuBar,
-                                                     NotificationSettings *notifications)
+                                                     NotificationSettings *notifications,
+                                                     ScreenCapture *capture)
 {
-    return std::make_unique<ControlCenter>(shell, createSessionServices(shell, menuBar, notifications),
+    return std::make_unique<ControlCenter>(shell, createSessionServices(shell, menuBar, notifications, capture),
                                            &menuBar.powerActions());
 }
 
@@ -300,6 +301,17 @@ base::Rect ControlCenter::frameOf(ShellWindow *bar, const base::Rect &anchor, co
     return base::Rect(x, screen.y() + kBarHeight + margin, width, height);
 }
 
+double ControlCenter::controlCenterRoom(ShellWindow *bar) const
+{
+    const Shell::Output *output = m_shell->output(bar ? bar->outputName() : std::string());
+    if (!output)
+        return 0;
+    const int margin = int(panel::kPopupMargin);
+    // From below the bar to the bottom of the screen, with the same margin the
+    // panel keeps everywhere else.
+    return std::max(0.0, double(output->bounds.height() - kBarHeight - 2 * margin));
+}
+
 // The largest whole length up to `length` that is whole device pixels too.
 static double wholeAt(double scale, double length)
 {
@@ -349,8 +361,13 @@ void ControlCenter::openPanel(Panel panel, ShellWindow *bar, const base::Rect &a
         view->onBluetoothDetail = [this] { showDetail(std::make_unique<BluetoothPanel>(*m_services)); };
         view->onSoundDetail = [this] { showDetail(std::make_unique<VolumePanel>(*m_services)); };
         view->onBatteryDetail = [this] { showDetail(std::make_unique<BatteryPanel>(*m_services)); };
+        // How far the screen lets the body reach, before its height is asked for.
+        view->setAvailableHeight(controlCenterRoom(bar));
         auto pager = std::make_unique<ControlCenterPager>(std::move(view));
         open.pager = pager.get();
+        // Asked once, for this opening: a page that slides in half way through
+        // being asked for is a page that moves for no reason.
+        pager->setReducedMotion(m_services && m_services->reduceMotion());
         pager->onSizeChanged = [this] { resizeControlCenter(); };
         // The modules' glass follows them, in whichever window holds them.
         pager->onGlassChanged = [this, laidOut = pager.get()] {
@@ -449,7 +466,7 @@ void ControlCenter::openPanel(Panel panel, ShellWindow *bar, const base::Rect &a
         if (ShellWindow *frosted = popupWindow(panel))
             frosted->setUnderParent(true);
     }
-    const std::optional<PresenceStyle> &presence = shellStyle().controlCenter.presence;
+    const std::optional<PresenceStyle> presence = presenceStyle();
     ShellWindow *window = panel == Panel::ControlCenter && presence ? popupWindow(panel) : nullptr;
     if (window) {
         // A press outside sends it out as its glass goes.
@@ -498,13 +515,24 @@ void ControlCenter::applyGlass(Open &open, ShellComponent component)
     const double radius = componentRadius(component, ui::Theme::current().panelRadius);
     open.glassItems.clear();
     render::GlassParams glass = componentGlass(component, panel::panelGlass(open.dark), open.dark);
-    const std::optional<PresenceStyle> &presence = shellStyle().controlCenter.presence;
+    const std::optional<PresenceStyle> presence = presenceStyle();
     const GlassPresence state = open.presence && presence ? open.presence->state() : GlassPresence {};
     if (open.presence && presence)
         glass = presentSurface(glass, radius, *presence, state);
     window->surface()->setShadowOpacity(float(state.shadowOpacity()));
+    // The Control Center is one body rather than a rectangle, so its glass is cut
+    // to the body's outline. The shader's bevel and rim are worked out from the
+    // rounded rectangle the lens was made for and would not follow that outline,
+    // so the rim is left off and the view draws the edge itself, along the shape
+    // that is really the panel's edge.
+    const ui::Path none;
+    const ui::Path &shape = open.controlCenter && !open.controlCenter->isSeparate()
+            ? open.controlCenter->bodyShape()
+            : none;
+    if (!shape.isEmpty())
+        glass.rim = 0;
     window->setBackgroundBlur(base::Rect(0, 0, open.geometry.width(), glassHeight(open)), int(std::lround(radius)),
-                              glass);
+                              glass, shape);
 }
 
 void ControlCenter::applyModulesGlass(Open &open)
@@ -519,7 +547,7 @@ void ControlCenter::applyModulesGlass(Open &open)
             applyGlass(open, ShellComponent::ControlCenter);
         return;
     }
-    const bool present = open.presence && shellStyle().controlCenter.presence;
+    const bool present = open.presence && presenceStyle();
     const GlassPresence presence = present ? open.presence->state() : GlassPresence {};
     window->surface()->setShadowOpacity(float(presence.shadowOpacity()));
     std::vector<render::BackdropItem> items = open.pager->glass(presence);
@@ -550,7 +578,7 @@ void ControlCenter::applyPresence(Open &open)
 {
     if (!open.presence || !open.root)
         return;
-    const std::optional<PresenceStyle> &style = shellStyle().controlCenter.presence;
+    const std::optional<PresenceStyle> &style = presenceStyle();
     const GlassPresence presence = style ? open.presence->state() : GlassPresence {};
     // On a layer of its own while it comes and goes, so a step repaints
     // nothing of it.
@@ -558,7 +586,23 @@ void ControlCenter::applyPresence(Open &open)
     content->setLayered(!presence.isWhole());
     content->setOpacity(presence.contentOpacity());
     content->setTransform(style ? presence.contentTransform(*style) : ui::Transform {});
+    // The body's groups are timed on the same clock as its glass: the sections
+    // come in from the top down and leave from the bottom up, and none of them is
+    // still arriving once the glass is whole.
+    if (open.controlCenter)
+        open.controlCenter->setReveal(presence.value);
     applyGlass(open, ShellComponent::ControlCenter);
+}
+
+// The look's presence, and none at all where the person asked for less motion.
+// Everything the panel animates hangs off this one value: without it there is no
+// animator to move the content, the body is shown whole, and a detail page is put
+// where it belongs rather than slid to it.
+std::optional<PresenceStyle> ControlCenter::presenceStyle() const
+{
+    if (m_services && m_services->reduceMotion())
+        return {};
+    return shellStyle().controlCenter.presence;
 }
 
 std::unique_ptr<GlassPresenceAnimator> ControlCenter::makePresence()
@@ -573,7 +617,7 @@ std::unique_ptr<GlassPresenceAnimator> ControlCenter::makePresence()
 // A Control Center asked for again while it goes comes back from where it is.
 bool ControlCenter::turnBack(ShellWindow *bar, const base::Rect &anchor)
 {
-    const std::optional<PresenceStyle> &presence = shellStyle().controlCenter.presence;
+    const std::optional<PresenceStyle> presence = presenceStyle();
     ShellWindow *window = shellWindow(m_closing);
     if (!presence || !window || !window->isShown() || m_closing.bar != bar || m_closing.anchor != anchor)
         return false;
@@ -592,7 +636,7 @@ bool ControlCenter::turnBack(ShellWindow *bar, const base::Rect &anchor)
 // meanwhile. Its handlers find it through m_open, which it has left.
 bool ControlCenter::goOut(Open &open)
 {
-    const std::optional<PresenceStyle> &presence = shellStyle().controlCenter.presence;
+    const std::optional<PresenceStyle> presence = presenceStyle();
     ShellWindow *window = shellWindow(open);
     if (!presence || !open.pager || !window || !window->isShown())
         return false;
@@ -640,6 +684,9 @@ void ControlCenter::resizeControlCenter()
     Open &open = m_open[0];
     if (!open.window || !open.pager)
         return;
+    // The screen may have changed under it: a smaller one closes the body's gaps.
+    if (open.controlCenter)
+        open.controlCenter->setAvailableHeight(controlCenterRoom(open.bar));
     const base::Rect geometry = panelGeometry(Panel::ControlCenter, open.bar, open.anchor);
     const base::Rect frame = controlCenterFrame(open.bar, open.anchor);
     open.root->setMargins(frostMargins(open.bar, frame));

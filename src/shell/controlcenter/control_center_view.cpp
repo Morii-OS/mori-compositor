@@ -6,11 +6,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "base/i18n.h"
+#include "shell/controlcenter/control_center_reveal.h"
 #include "shell/controlcenter/control_center_services.h"
 #include "shell/controlcenter/level_slider.h"
 #include "shell/controlcenter/panel_style.h"
@@ -18,6 +20,7 @@
 #include "shell/controlcenter/tiles.h"
 #include "shell/shell_style.h"
 #include "ui/animation.h"
+#include "ui/painter.h"
 #include "ui/theme.h"
 #include "ui/window.h"
 
@@ -102,6 +105,46 @@ ControlCenterView::ControlCenterView(ControlCenterServices &services)
             onBatteryDetail();
     };
 
+    m_nightShift = addChild<CardItem>();
+    m_nightShift->setArtwork("night-shift");
+    m_nightShift->setTitle(tr("Night Shift"));
+    // The state comes back from the service, which is what decides when the
+    // displays are warm; the panel only asks for it to change.
+    m_nightShift->onClicked = [this] {
+        m_services.setNightShiftEnabled(!m_services.nightShiftEnabled());
+    };
+
+    m_screenshot = addChild<CardItem>();
+    m_screenshot->setArtwork("screenshot");
+    m_screenshot->setTitle(tr("Screenshot"));
+    m_screenshot->onClicked = [this] { m_services.takeScreenshot(); };
+
+    m_record = addChild<CardItem>();
+    m_record->setArtwork("record-screen");
+    m_record->setTitle(tr("Record Screen"));
+    // One control for a recording, so the way back is where the way in was.
+    m_record->onClicked = [this] {
+        if (m_services.recording())
+            m_services.stopRecording();
+        else
+            m_services.startRecording();
+    };
+
+    m_caffeine = addChild<CardItem>();
+    m_caffeine->setArtwork("caffeine");
+    m_caffeine->setTitle(tr("Caffeine"));
+    m_caffeine->onClicked = [this] { m_services.setCaffeineEnabled(!m_services.caffeineEnabled()); };
+
+    // The output the sound goes to, hanging off the end of the volume. Picking
+    // one is the sound page's business, which is where this goes.
+    m_output = addChild<IconButton>();
+    m_output->setFile(panel::artwork("audio-output", true));
+    m_output->onClicked = [this] {
+        m_detailSource = m_sound;
+        if (onSoundDetail)
+            onSoundDetail();
+    };
+
     m_session = addChild<SessionTile>();
     m_session->onAction = [this](SessionTile::Action action) {
         switch (action) {
@@ -164,12 +207,18 @@ ControlCenterView::ControlCenterView(ControlCenterServices &services)
         m_sound->setModule(true);
         m_users->setCapsule(true);
         m_session->setModule(true);
+    } else {
+        // One body of glass, which the controls sit on rather than in.
+        panel::setSharedBodyRoot(this, true);
     }
 
     refresh();
 }
 
-ControlCenterView::~ControlCenterView() = default;
+ControlCenterView::~ControlCenterView()
+{
+    panel::setSharedBodyRoot(this, false);
+}
 
 void ControlCenterView::retranslate()
 {
@@ -181,6 +230,10 @@ void ControlCenterView::retranslate()
     m_camera->setTitle(tr("Camera"));
     m_microphone->setTitle(tr("Microphone"));
     m_battery->setTitle(m_services.batteryAvailable() ? tr("Battery") : tr("Power"));
+    m_nightShift->setTitle(tr("Night Shift"));
+    m_screenshot->setTitle(tr("Screenshot"));
+    m_record->setTitle(tr("Record Screen"));
+    m_caffeine->setTitle(tr("Caffeine"));
     // TRANSLATORS: the title of the screen brightness slider.
     m_brightness->setTitle(tr("Display"));
     m_sound->setTitle(tr("Sound"));
@@ -246,6 +299,24 @@ void ControlCenterView::refresh()
         status = status.empty() ? profile : format(tr("{charge} · {profile}"), {{"charge", status}, {"profile", profile}});
     m_battery->setStatus(status);
 
+    // The controls the system can answer for, and no others: a Night Shift
+    // switch over displays that cannot be warmed, or a screenshot the shell
+    // cannot take, is a picture of a control.
+    const bool nightShift = m_services.nightShiftAvailable();
+    m_nightShift->setVisible(nightShift);
+    m_nightShift->setChecked(m_services.nightShiftEnabled());
+    m_nightShift->setStatus(m_nightShift->isChecked() ? tr("On") : tr("Off"));
+    m_screenshot->setVisible(m_services.canScreenshot());
+    m_screenshot->setStatus(std::string());
+    const bool canRecord = m_services.canRecordScreen();
+    m_record->setVisible(canRecord);
+    m_record->setChecked(m_services.recording());
+    m_record->setStatus(m_record->isChecked() ? tr("Recording") : tr("Off"));
+    const bool caffeine = m_services.caffeineAvailable();
+    m_caffeine->setVisible(caffeine);
+    m_caffeine->setChecked(m_services.caffeineEnabled());
+    m_caffeine->setStatus(m_caffeine->isChecked() ? tr("On") : tr("Off"));
+
     // logind's answer for this session, button by button.
     m_session->setCapability(SessionTile::Lock, m_services.canLockScreen());
     m_session->setCapability(SessionTile::Suspend, m_services.canSuspend());
@@ -262,6 +333,10 @@ void ControlCenterView::refresh()
     m_sound->setVisible(sink);
     m_sound->slider()->setValue(sink ? m_services.volume() : 0);
     m_sound->slider()->setIcon(panel::artwork(volumeIconName(sink, m_services.volume()), false));
+    // The output button belongs to the sound, so it goes when the sound does.
+    m_output->setVisible(sink);
+    m_output->setFile(panel::artwork("audio-output", panel::dark(this)));
+    m_output->setTint(panel::ink(this));
 
     requestLayout();
     if (layoutHeight() != before && onHeightChanged)
@@ -285,37 +360,11 @@ void ControlCenterView::updateConnections()
     m_ethernet->setChecked(devices.ethernet == NetworkDevices::Ethernet::Connected);
     m_ethernet->setStatus(ethernetStatus(devices.ethernet));
 
-    const bool hadConnections = !m_connections.empty();
     m_connections.clear();
     for (CardItem *card : {m_wireless, m_ethernet, m_bluetooth}) {
         if (card->isVisible())
             m_connections.push_back(card);
     }
-
-    const bool hasConnections = !m_connections.empty();
-    if (hasConnections == hadConnections)
-        return;
-    const double target = hasConnections ? kRowStep : 0;
-    if (!window() || !isVisible()) {
-        if (m_resize)
-            m_resize->stop();
-        m_connectionExtent = target;
-        return;
-    }
-
-    if (!m_resize) {
-        m_resize = std::make_unique<ui::Animation>(window());
-        m_resize->setDuration(status_panel::kHeightDuration);
-        m_resize->setEasing(ui::Animation::Easing::Linear);
-    }
-    m_resize->stop();
-    m_resize->onUpdate = [this, from = m_connectionExtent, target](double t) {
-        m_connectionExtent = from + (target - from) * panel::glide(t);
-        requestLayout();
-        if (onHeightChanged)
-            onHeightChanged();
-    };
-    m_resize->start();
 }
 
 std::vector<CardItem *> ControlCenterView::pills() const
@@ -330,7 +379,8 @@ std::vector<CardItem *> ControlCenterView::pills() const
 
 std::vector<CardItem *> ControlCenterView::allCircles() const
 {
-    return {m_darkMode, m_doNotDisturb, m_camera, m_microphone};
+    return {m_darkMode, m_doNotDisturb,  m_camera,     m_microphone,
+            m_nightShift, m_screenshot,   m_record,     m_caffeine};
 }
 
 std::vector<CardItem *> ControlCenterView::circles() const
@@ -346,12 +396,6 @@ std::vector<CardItem *> ControlCenterView::circles() const
 size_t ControlCenterView::circleRows(size_t shown, size_t columns)
 {
     return columns == 0 ? 0 : (shown + columns - 1) / columns;
-}
-
-double ControlCenterView::circleGridHeight() const
-{
-    const size_t rows = circleRows(circles().size(), kToggleColumns);
-    return rows ? rows * CardItem::kHeight + (rows - 1) * kGap : 0;
 }
 
 // The device users on top; Wi-Fi and Bluetooth beside the media square; the
@@ -383,6 +427,9 @@ double ControlCenterView::separateHeight() const
 
 void ControlCenterView::layoutSeparate()
 {
+    // Separate modules are each a piece of glass of their own and come and go with
+    // it, one piece at a time; the body's sequence belongs to the connected panel.
+    m_sections.clear();
     const double cell = panel::kModuleCell;
     const double gap = panel::kModuleGap;
     double y = 0;
@@ -433,8 +480,16 @@ void ControlCenterView::layoutSeparate()
 
 double ControlCenterView::radiusOf(const ui::View *module) const
 {
-    if (!m_separate)
-        return panel::tileRadius();
+    if (!m_separate) {
+        // On the connected body a control's corner is the corner of its place: a
+        // pill is round at both ends, a group is as round as the body's corner
+        // allows.
+        const double height = module->geometry().height;
+        const bool pill = module == m_wireless || module == m_ethernet || module == m_bluetooth
+                || module == m_darkMode || module == m_doNotDisturb || module == m_nightShift
+                || module == m_screenshot || module == m_record || module == m_caffeine || module == m_sound;
+        return pill ? height / 2 : std::min(groups::kRadius, height / 2);
+    }
     if (module == m_users)
         return module->geometry().height / 2;
     // The discs are round; a module wider than it is tall is as round as its own
@@ -500,6 +555,7 @@ std::vector<ui::View *> ControlCenterView::modules() const
         result.push_back(circle);
     for (TileSlider *slider : {m_brightness, m_sound})
         result.push_back(slider);
+    result.push_back(m_output);
     result.push_back(m_session);
     return result;
 }
@@ -508,31 +564,14 @@ double ControlCenterView::layoutHeight() const
 {
     if (m_separate)
         return separateHeight();
-    const double width = kInnerWidth;
-    std::vector<double> heights;
-    if (m_users->isVisible())
-        heights.push_back(m_users->heightForWidth(width));
-    heights.push_back(CardItem::kHeight + m_connectionExtent);
-    if (const double toggles = circleGridHeight(); toggles > 0)
-        heights.push_back(toggles);
-    if (m_battery->isVisible())
-        heights.push_back(CardItem::kHeight);
-    if (m_brightness->isVisible())
-        heights.push_back(m_brightness->heightForWidth(width));
-    if (m_sound->isVisible())
-        heights.push_back(m_sound->heightForWidth(width));
-    if (m_session->isVisible())
-        heights.push_back(m_session->heightForWidth(width));
-    double height = 0;
-    for (double value : heights)
-        height += value;
-    return height + (heights.size() - 1) * kGap;
+    // The body's own height, with the room the panel keeps above and below it.
+    return groups::build(shownContents(), kBodyWidth, m_availableHeight).windowHeight();
 }
 
 double ControlCenterView::windowHeight(double scale) const
 {
     if (!m_separate)
-        return std::ceil(layoutHeight() + 2 * kGap);
+        return std::ceil(layoutHeight());
 
     double size = std::ceil(layoutHeight());
     for (int i = 0; i < 120 && std::abs(size * scale - std::round(size * scale)) > 0.001; ++i)
@@ -552,56 +591,190 @@ void ControlCenterView::layout()
         layoutSeparate();
         return;
     }
+    layoutConnected();
+}
 
-    const double width = kInnerWidth;
-    double y = kGap;
+// What the body is made of: the controls the panel is showing.
+groups::Contents ControlCenterView::shownContents() const
+{
+    groups::Contents contents;
+    contents.users = m_users->isVisible();
+    contents.usersHeight = contents.users ? m_users->heightForWidth(kBodyWidth) : 0;
+    contents.wireless = m_wireless->isVisible();
+    contents.ethernet = m_ethernet->isVisible();
+    contents.bluetooth = m_bluetooth->isVisible();
+    contents.media = m_media->isVisible();
+    contents.darkMode = m_darkMode->isVisible();
+    contents.doNotDisturb = m_doNotDisturb->isVisible();
+    contents.camera = m_camera->isVisible();
+    contents.microphone = m_microphone->isVisible();
+    contents.battery = m_battery->isVisible();
+    contents.brightness = m_brightness->isVisible();
+    contents.sound = m_sound->isVisible();
+    contents.nightShift = m_nightShift->isVisible();
+    contents.screenshot = m_screenshot->isVisible();
+    contents.record = m_record->isVisible();
+    contents.caffeine = m_caffeine->isVisible();
+    contents.sessionActions = m_session->isVisible() ? m_session->shownActions().size() : 0;
+    return contents;
+}
 
-    if (m_users->isVisible()) {
-        const double height = m_users->heightForWidth(width);
-        m_users->setGeometry({kGap, y, width, height});
-        y += height + kGap;
+// Every control at its place in the body. The body is worked out first, because
+// a control's place is a share of its group and a group's place depends on every
+// group above it.
+void ControlCenterView::layoutConnected()
+{
+    m_body = groups::build(shownContents(), kBodyWidth, m_availableHeight);
+    updateBodyShape();
+
+    const auto place = [](ui::View *view, const ui::RectF &cell) {
+        view->setGeometry({groups::kInset + cell.x, groups::kInset + cell.y, cell.width, cell.height});
+    };
+
+    // The body in the order it is drawn, one entry per group, which is also the
+    // order the reveal takes the panel in. A group the system has nothing for is
+    // no entry at all: a sequence does not wait for a group that is not there.
+    m_sections.clear();
+    const auto section = [this](std::initializer_list<ui::View *> views) {
+        std::vector<ui::View *> shown;
+        for (ui::View *view : views) {
+            if (view && view->isVisible())
+                shown.push_back(view);
+        }
+        if (!shown.empty())
+            m_sections.push_back(std::move(shown));
+    };
+
+    if (const groups::Group *group = m_body.group(groups::Kind::Users))
+        place(m_users, group->rect);
+    section({m_users});
+    placePills(m_body.group(groups::Kind::Connections), m_connections);
+    section({m_wireless, m_ethernet, m_bluetooth});
+    if (const groups::Group *group = m_body.group(groups::Kind::Media))
+        place(m_media, group->rect);
+    section({m_media});
+    placePills(m_body.group(groups::Kind::Appearance), {m_darkMode, m_doNotDisturb});
+    section({m_darkMode, m_doNotDisturb});
+
+    if (const groups::Group *group = m_body.group(groups::Kind::Privacy)) {
+        const std::vector<ui::RectF> &cells = group->cells;
+        // The camera over the microphone, the charge beside them - or whichever
+        // of the three the system has, which is what made the cells.
+        if (m_camera->isVisible() && !cells.empty())
+            place(m_camera, cells.front());
+        if (m_microphone->isVisible())
+            place(m_microphone, cells.size() > 1 ? cells[1] : cells.front());
+        if (m_battery->isVisible())
+            place(m_battery, cells.back());
     }
+    section({m_camera, m_microphone, m_battery});
 
-    const double area = CardItem::kHeight + m_connectionExtent;
-    for (CardItem *card : m_connections)
-        card->setClipsChildren(m_connectionExtent < kRowStep);
-    if (m_connections.size() == 2) {
-        const double row = (area - kGap) / 2;
-        m_connections[0]->setGeometry({kGap, y, kColumn, row});
-        m_connections[1]->setGeometry({kGap, y + row + kGap, kColumn, row});
-        m_media->setGeometry({kColumn + 2 * kGap, y, kColumn, area});
-    } else {
-        const double row = std::max(0.0, m_connectionExtent - kGap);
-        if (!m_connections.empty())
-            m_connections.front()->setGeometry({kGap, y, width, row});
-        m_media->setGeometry({kGap, y + m_connectionExtent, width, CardItem::kHeight});
+    if (const groups::Group *group = m_body.group(groups::Kind::Brightness))
+        place(m_brightness, group->rect);
+    section({m_brightness});
+    if (const groups::Group *group = m_body.group(groups::Kind::Sound)) {
+        // The slider and the button hanging off its end.
+        place(m_sound, group->cells.front());
+        if (group->cells.size() > 1)
+            place(m_output, group->cells[1]);
     }
-    y += area + kGap;
+    section({m_sound, m_output});
 
-    const std::vector<CardItem *> toggles = circles();
-    for (size_t index = 0; index < toggles.size(); ++index) {
-        toggles[index]->setGeometry({kGap + (index % kToggleColumns) * (kColumn + kGap),
-                                     y + (index / kToggleColumns) * kRowStep, kColumn, CardItem::kHeight});
+    placePills(m_body.group(groups::Kind::Night), {m_nightShift, m_screenshot});
+    section({m_nightShift, m_screenshot});
+    placePills(m_body.group(groups::Kind::Record), {m_record, m_caffeine});
+    section({m_record, m_caffeine});
+
+    if (const groups::Group *group = m_body.group(groups::Kind::Session))
+        place(m_session, group->rect);
+    section({m_session});
+
+    // Where the panel is coming or going, it is where the sections are too - and
+    // whole, which is what a laid-out panel that has settled should look like.
+    applyReveal();
+}
+
+// The staged reveal. Whole is the identity: a panel that has settled is put back
+// with an opacity of 1 and no transform, which is what it was before the panel was
+// opened, so nothing is left layered or rescaled underneath it.
+void ControlCenterView::setReveal(double value)
+{
+    const double whole = std::clamp(value, 0.0, 1.0);
+    if (whole == m_reveal)
+        return;
+    m_reveal = whole;
+    applyReveal();
+}
+
+void ControlCenterView::applyReveal()
+{
+    const size_t count = m_sections.size();
+    for (size_t i = 0; i < count; ++i) {
+        const double gone = reveal::sectionProgress(m_reveal, i, count);
+        for (ui::View *view : m_sections[i]) {
+            view->setOpacity(gone);
+            view->setTransform({{0, reveal::riseOf(gone)}, reveal::scaleOf(gone)});
+        }
     }
-    y += circleGridHeight() + kGap;
+}
 
-    if (m_battery->isVisible()) {
-        m_battery->setGeometry({kGap, y, width, CardItem::kHeight});
-        y += CardItem::kHeight + kGap;
-    }
-
-    for (TileSlider *slider : {m_brightness, m_sound}) {
-        if (!slider->isVisible())
+// The cards in order at the group's cells in order. A card the system cannot
+// answer for is not shown and takes no cell, which is what made the cells fewer.
+void ControlCenterView::placePills(const groups::Group *group, const std::vector<CardItem *> &cards)
+{
+    if (!group)
+        return;
+    size_t index = 0;
+    for (CardItem *card : cards) {
+        if (!card->isVisible() || index >= group->cells.size())
             continue;
-        const double height = slider->heightForWidth(width);
-        slider->setGeometry({kGap, y, width, height});
-        y += height + kGap;
+        const ui::RectF &cell = group->cells[index];
+        card->setGeometry({groups::kInset + cell.x, groups::kInset + cell.y, cell.width, cell.height});
+        ++index;
     }
+}
 
-    if (m_session->isVisible()) {
-        const double height = m_session->heightForWidth(width);
-        m_session->setGeometry({kGap, y, width, height});
+// The body's outline: every group, pill and neck as one shape, so the window
+// cuts its glass to the body rather than to a stack of rectangles.
+void ControlCenterView::updateBodyShape()
+{
+    ui::Path shape;
+    for (const groups::Piece &piece : m_body.pieces) {
+        ui::Path one;
+        one.addRoundedRect(
+                {groups::kInset + piece.rect.x, groups::kInset + piece.rect.y, piece.rect.width, piece.rect.height},
+                piece.corner(), piece.corner());
+        shape = shape.isEmpty() ? std::move(one) : shape.united(one);
     }
+    m_bodyShape = std::move(shape);
+}
+
+void ControlCenterView::paint(ui::Painter &painter)
+{
+    if (m_separate || m_bodyShape.isEmpty())
+        return;
+    // The body's own edge. The glass is cut to this shape but its bevel follows
+    // the rectangle the lens was made for, so the line the eye reads as the
+    // panel's edge is drawn here, along the shape that is really its edge.
+    painter.strokePath(m_bodyShape, panel::textColor(this, 0.18), 1);
+    const ui::Color hairline = panel::textColor(this, 0.12);
+    for (const groups::Group &group : m_body.groups) {
+        for (const ui::RectF &divider : group.dividers) {
+            painter.fillRect({groups::kInset + divider.x, groups::kInset + divider.y, divider.width, divider.height},
+                             hairline);
+        }
+    }
+}
+
+void ControlCenterView::setAvailableHeight(double height)
+{
+    if (height == m_availableHeight)
+        return;
+    const double before = layoutHeight();
+    m_availableHeight = height;
+    requestLayout();
+    if (layoutHeight() != before && onHeightChanged)
+        onHeightChanged();
 }
 
 static double windowScale(const ui::View *view)
@@ -672,7 +845,9 @@ void ControlCenterPager::showMain()
 void ControlCenterPager::slideTo(double target)
 {
     m_target = target;
-    if (!window() || m_progress == target) {
+    // Less motion, or no window to run a frame on: the page is put where it
+    // belongs and nothing is tweened towards it.
+    if (m_reduced || !window() || m_progress == target) {
         if (m_tween)
             m_tween->stop();
         setProgress(target);

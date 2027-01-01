@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 #include <gtest/gtest.h>
@@ -918,9 +920,12 @@ TEST_F(DockTest, TheBackgroundSizeIsSetOverTheDockService)
 // size never changes the container it sits in, and a container never rescales an icon.
 TEST(DockMetricsTest, IconSizesLeaveTheContainerSizeWhereTheBackgroundPutIt)
 {
-    // 200 is above the floor every icon size in the control's range can reach, so the
-    // container is drawn exactly at the number it was set to.
-    const int background = 200;
+    // The control's own ceiling is thick enough for every icon size in its range, so the
+    // container is drawn exactly at the number it was set to and has ground of its own to
+    // hold. A container thinner than an icon row is the other case, and its end padding
+    // belongs to the row rather than to the number - which AThinContainerStillHoldsItsIcons
+    // and TheThinnestDockHugsItsIconsOnEverySide are for.
+    const int background = shell::DockMetrics::kLargestBackgroundSize;
     const shell::DockMetrics first = shell::DockMetrics::forSizes(shell::DockMetrics::kSmallestIconSize, background);
     for (int iconSize = shell::DockMetrics::kSmallestIconSize; iconSize <= shell::DockMetrics::kLargestIconSize;
          ++iconSize) {
@@ -945,8 +950,15 @@ TEST(DockMetricsTest, BackgroundSizesLeaveTheIconsWhereTheIconSizePutThem)
         EXPECT_EQ(first.iconGap, metrics.iconGap) << "background " << background;
         EXPECT_EQ(first.pitch(), metrics.pitch()) << "background " << background;
         EXPECT_EQ(first.dotSize, metrics.dotSize) << "background " << background;
-        EXPECT_EQ(first.dotGap, metrics.dotGap) << "background " << background;
         EXPECT_EQ(first.bounceHeight(), metrics.bounceHeight()) << "background " << background;
+        // The gap under the running dots is the one number a thinner container takes back:
+        // a dock dragged down to its floor is a dock asked to touch its icons, and a dot
+        // against an icon is still a dot. It is never widened, never driven negative, and at
+        // or above the dock the icons draw for themselves it is left exactly as it was.
+        EXPECT_LE(metrics.dotGap, first.dotGap) << "background " << background;
+        EXPECT_LE(0, metrics.dotGap) << "background " << background;
+        if (background >= shell::DockMetrics::defaultBackgroundSize(iconSize))
+            EXPECT_EQ(first.dotGap, metrics.dotGap) << "background " << background;
         // A background thinner than the row is drawn at the row's own floor, so that the
         // icons and their dots keep their pixels instead of being clipped. Everything at
         // or above the floor is drawn at exactly the number that was set.
@@ -1015,6 +1027,8 @@ TEST(DockMetricsTest, AThinContainerStillHoldsItsIcons)
     for (int iconSize = shell::DockMetrics::kSmallestIconSize;
          iconSize <= shell::DockMetrics::kLargestIconSize; ++iconSize) {
         const int floor = shell::DockMetrics::minimumBackgroundSize(iconSize);
+        const shell::DockMetrics shipped =
+                shell::DockMetrics::forSizes(iconSize, shell::DockMetrics::defaultBackgroundSize(iconSize));
         for (int background = shell::DockMetrics::kSmallestBackgroundSize; background < floor; ++background) {
             const shell::DockMetrics metrics = shell::DockMetrics::forSizes(iconSize, background);
             EXPECT_EQ(floor, metrics.thickness()) << "background " << background << " icon " << iconSize;
@@ -1022,10 +1036,95 @@ TEST(DockMetricsTest, AThinContainerStillHoldsItsIcons)
                     << "background " << background << " icon " << iconSize;
             EXPECT_LE(shell::DockMetrics::kMinimumBackgroundPadding, metrics.outerPadding)
                     << "background " << background << " icon " << iconSize;
-            EXPECT_EQ(iconSize + metrics.dotSize + metrics.dotGap + 2 * shell::DockMetrics::kMinimumBackgroundPadding,
+            // The floor is the row and nothing else: the icons, their dots against them, and
+            // a pixel of ground at either side.
+            EXPECT_EQ(iconSize + metrics.dotSize + 2 * shell::DockMetrics::kMinimumBackgroundPadding,
                       metrics.thickness())
                     << "background " << background << " icon " << iconSize;
+            // Getting there takes ground off both sides and never adds any to one of them,
+            // so the row does not swing towards the desktop on its way down.
+            EXPECT_LE(metrics.edgePadding, shipped.edgePadding)
+                    << "background " << background << " icon " << iconSize;
+            EXPECT_LE(metrics.outerPadding, shipped.outerPadding)
+                    << "background " << background << " icon " << iconSize;
+            EXPECT_LE(metrics.lengthPadding, shipped.lengthPadding)
+                    << "background " << background << " icon " << iconSize;
         }
+    }
+}
+
+// The floor of the container control is the point where the dock is nothing but its icons.
+// A person who drags it there is asking for a dock that hugs them, and the old floor kept
+// a band of empty glass the width of the dot's gap along the row and a full ground at its
+// ends - padding nobody asked for and no dock of this design wears. At the floor the dock
+// touches its icons on all four sides: a pixel above, a pixel below, a pixel at either end.
+TEST(DockMetricsTest, TheThinnestDockHugsItsIconsOnEverySide)
+{
+    for (int iconSize = shell::DockMetrics::kSmallestIconSize;
+         iconSize <= shell::DockMetrics::kLargestIconSize; ++iconSize) {
+        const shell::DockMetrics metrics =
+                shell::DockMetrics::forSizes(iconSize, shell::DockMetrics::kSmallestBackgroundSize);
+        const shell::DockMetrics shipped =
+                shell::DockMetrics::forSizes(iconSize, shell::DockMetrics::defaultBackgroundSize(iconSize));
+        // Thinner than the dock the icons draw for themselves, wherever the icon size puts
+        // that - which is the whole point of the control having a floor of its own.
+        EXPECT_LE(metrics.thickness(), shipped.thickness()) << "icon " << iconSize;
+        // The row and its dots, plus one pixel of ground at either side. Not one pixel more.
+        EXPECT_EQ(metrics.iconSize + metrics.dotSize + 2 * shell::DockMetrics::kMinimumBackgroundPadding,
+                  metrics.thickness())
+                << "icon " << iconSize;
+        EXPECT_EQ(shell::DockMetrics::kMinimumBackgroundPadding, metrics.edgePadding) << "icon " << iconSize;
+        EXPECT_EQ(shell::DockMetrics::kMinimumBackgroundPadding, metrics.outerPadding) << "icon " << iconSize;
+        // The dot is against its icon rather than floating under it, and the ends of the row
+        // are given the same treatment: the padding there follows the ground the row has
+        // left, so a dock that hugs its icons top and bottom hugs them left and right too.
+        EXPECT_EQ(0, metrics.dotGap) << "icon " << iconSize;
+        EXPECT_LE(metrics.lengthPadding, 2 * shell::DockMetrics::kMinimumBackgroundPadding)
+                << "icon " << iconSize << ": ends at " << metrics.lengthPadding;
+        EXPECT_LE(shell::DockMetrics::kMinimumBackgroundPadding, metrics.lengthPadding) << "icon " << iconSize;
+    }
+}
+
+// The dock is held by its middle, and the middle it is held by is the one the shipped dock
+// already had: at the container the base icons draw for themselves, the anchor is exactly
+// where the container has always been, gap and all, so an upgrade that changes no setting
+// moves no pixel. Everything else follows from the same number - the shell places the
+// container around it, so half of every step goes towards the edge of the screen and half
+// away, and only the edge itself stops it.
+//
+// The line does not depend on the icon size, which is the point of stating it apart from the
+// container. An anchor taken from the icons' own dock would climb as the icons grew, and the
+// container held at it - its corners, the band of screen it reserves, every window next to
+// that band - would climb with it. A person raising the icons asked for bigger icons, not for
+// a dock that moved.
+TEST(DockMetricsTest, TheDockIsHeldByItsOwnMiddle)
+{
+    const int base = shell::DockMetrics::defaultBackgroundSize(shell::DockMetrics::kBaseIconSize);
+    ASSERT_EQ(shell::DockMetrics::kBaseBackgroundSize, base);
+
+    for (int edgeSpacing = shell::DockSettings::kSmallestEdgeSpacing;
+         edgeSpacing <= shell::DockSettings::kLargestEdgeSpacing; ++edgeSpacing) {
+        const double middle = shell::DockMetrics::containerCentreFromEdge(edgeSpacing);
+        // The old place of the shipped dock: the gap, then half of it.
+        EXPECT_DOUBLE_EQ(edgeSpacing + base / 2.0, middle) << "gap " << edgeSpacing;
+        // A whole number of pixels at an even container, so anchoring by the middle cannot
+        // land the container half a pixel off.
+        EXPECT_DOUBLE_EQ(0.0, std::fmod(middle, 0.5)) << "gap " << edgeSpacing;
+
+        // The ground the shell leaves between the container and the edge of the screen is
+        // whatever holds the middle, and nothing takes it below the screen.
+        const auto ground = [middle](int thickness) {
+            return std::max(0.0, middle - thickness / 2.0);
+        };
+        // At the dock as it has always been drawn that ground is the gap it has always kept.
+        EXPECT_DOUBLE_EQ(double(edgeSpacing), ground(base));
+        // A thicker container spends half of what it asks for on the edge side, until the
+        // edge takes the rest back.
+        EXPECT_DOUBLE_EQ(double(edgeSpacing) + base / 4.0, ground(base / 2));
+        EXPECT_DOUBLE_EQ(0.0, ground(shell::DockMetrics::kLargestBackgroundSize)) << "gap " << edgeSpacing;
+        // And a thinner one closes up around its icons where they are rather than sliding the
+        // row down towards the edge it used to sit against.
+        EXPECT_DOUBLE_EQ(middle - 20.0, ground(40));
     }
 }
 

@@ -103,6 +103,14 @@ ALLOWED: dict[tuple[str, str, float], str] = {
         "the Alt-Tab island's own geometry, shared with its shadow",
     ("src/switcher/switcher_view.h", "kSelectionRadius", 22):
         "a cell's selection plate, scaled with the cell",
+    # The Control Center's connected body is glass, and its corner is panelRadius, which
+    # every file of the panel already takes. A group inside that body is a joined pill:
+    # how round it is follows from how tall it is, and the tallest pill the body carries
+    # is kRowHeight (63) - a corner at half of that makes the row a pure capsule and
+    # leaves the hairline between two pills, and the neck below them, no flat edge to
+    # meet. Nothing else on the desktop is a joined pill.
+    ("src/shell/controlcenter/control_center_groups.h", "kRadius", 28):
+        "the joined body's pill geometry, which follows from the group's own height",
 }
 
 # Which argument of a paint call is the radius.

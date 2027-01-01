@@ -249,12 +249,13 @@ void DockWindow::layoutItems()
     const int panelStart = int(std::floor(m_start + 0.5));
     const int panelEnd = int(std::floor(m_start + m_length + 0.5));
     const int gap = edgeGap();
-    const int farSide = (bottom ? m_windowRect.height() : m_windowRect.width()) - gap;
+    // The container's place across the window. It is held by its middle rather than by the
+    // side that touches the screen edge, so half of every change to its thickness goes
+    // towards that edge and half away from it and the icons stay where they were.
+    const int panelAcross = panelAcrossStart(int(drawnThickness));
     const base::Rect panel = bottom
-            ? base::Rect(panelStart, farSide - int(drawnThickness), panelEnd - panelStart,
-                         int(drawnThickness))
-            : base::Rect(left ? gap : farSide - int(drawnThickness), panelStart,
-                         int(drawnThickness), panelEnd - panelStart);
+            ? base::Rect(panelStart, panelAcross, panelEnd - panelStart, int(drawnThickness))
+            : base::Rect(panelAcross, panelStart, int(drawnThickness), panelEnd - panelStart);
 
     const double origin = m_drawn.lengthPadding + m_start - panelStart;
     const double layoutOrigin = m_start + m_drawn.lengthPadding;
@@ -263,7 +264,13 @@ void DockWindow::layoutItems()
     const auto along = [&](double position, double rest) {
         return place(layoutOrigin + position, settled + rest) - layoutOrigin;
     };
-    const double across = bottom ? farPadding : left ? gap + dotArea : farPadding;
+    // The row inside its container: outerPadding from the side that faces the desktop, and
+    // the dots' own ground from the side that faces the edge of the screen. Those are the
+    // same number at rest, which is what keeps the icons in the middle of their ground; a
+    // left dock counts the row from the near side because that is where its dots are, and
+    // counted the edge gap as well as the ground once, which pushed its icons away from
+    // the edge they sit on by exactly that gap.
+    const double across = left ? dotArea : farPadding;
 
     const double slotsStart = layoutOrigin - m_drawn.iconGap / 2;
     const double slotsEnd = m_start + m_length - m_drawn.lengthPadding + m_drawn.iconGap / 2;
@@ -516,13 +523,13 @@ base::Rect DockWindow::minimizedSlot(int index, int count) const
     const DockSettings::Direction direction = m_dock->settings().direction();
     const int thickness = m_metrics.thickness();
     const int size = m_metrics.iconSize;
-    const int gap = edgeGap();
+    const int panelAcross = panelAcrossStart(thickness);
     if (direction == DockSettings::Bottom)
         return base::Rect(int(start + m_metrics.lengthPadding + before),
-                          m_windowRect.height() - gap - thickness + m_metrics.outerPadding, size, size);
+                          panelAcross + m_metrics.outerPadding, size, size);
     return base::Rect(direction == DockSettings::Left
-                              ? gap + m_metrics.dotAreaSize()
-                              : m_windowRect.width() - gap - thickness + m_metrics.outerPadding,
+                              ? panelAcross + m_metrics.dotAreaSize()
+                              : panelAcross + m_metrics.outerPadding,
                       int(start + m_metrics.lengthPadding + before), size, size);
 }
 
@@ -533,13 +540,13 @@ base::Rect DockWindow::applicationSlot(double position) const
     const DockSettings::Direction direction = m_dock->settings().direction();
     const int thickness = m_metrics.thickness();
     const int size = m_metrics.iconSize;
-    const int gap = edgeGap();
+    const int panelAcross = panelAcrossStart(thickness);
     if (direction == DockSettings::Bottom)
         return base::Rect(int(alongStart),
-                          m_windowRect.height() - gap - thickness + m_metrics.outerPadding, size, size);
+                          panelAcross + m_metrics.outerPadding, size, size);
     return base::Rect(direction == DockSettings::Left
-                              ? gap + m_metrics.dotAreaSize()
-                              : m_windowRect.width() - gap - thickness + m_metrics.outerPadding,
+                              ? panelAcross + m_metrics.dotAreaSize()
+                              : panelAcross + m_metrics.outerPadding,
                       int(alongStart), size, size);
 }
 

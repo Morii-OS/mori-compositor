@@ -137,6 +137,8 @@ find_package(CutefishClients REQUIRED COMPONENTS networkmanager bluez audio)
 add_library(cutefish-shell-controlcenter STATIC
     src/shell/controlcenter/control_center.cpp
     src/shell/controlcenter/control_center.h
+    src/shell/controlcenter/control_center_groups.h
+    src/shell/controlcenter/control_center_reveal.h
     src/shell/controlcenter/control_center_services.h
     src/shell/controlcenter/control_center_view.cpp
     src/shell/controlcenter/control_center_view.h
@@ -157,9 +159,14 @@ add_library(cutefish-shell-controlcenter STATIC
     src/shell/osd/level_track.h
     src/shell/menubar/menu_bar_panels.h
 )
+# The panel's power row can ask the machine for a screenshot and start or stop a
+# recording, so the Control Center is a user of the capture service. The dependency
+# is declared rather than assumed, so whoever links this library - the OSD, the
+# compositor, a test - is not left with ScreenCapture named and nowhere to come
+# from.
 target_link_libraries(cutefish-shell-controlcenter PUBLIC cutefish-shell
-    cutefish-shell-menubar cutefish-shell-notification Cutefish::NetworkManagerClient
-    Cutefish::BluezClient Cutefish::AudioClient)
+    cutefish-shell-menubar cutefish-shell-notification cutefish-shell-screenshot
+    Cutefish::NetworkManagerClient Cutefish::BluezClient Cutefish::AudioClient)
 target_link_libraries(cutefish-compositor PRIVATE cutefish-shell-controlcenter)
 add_library(cutefish-shell-bar-items STATIC
     src/shell/menubar/bar_item.cpp

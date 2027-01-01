@@ -55,6 +55,40 @@ public:
     void setMicrophoneEnabled(bool enabled) override { microphone = enabled; changed(); }
     bool privacySwitchesAvailable() const override { return privacySwitches; }
     std::vector<shell::DeviceUser> deviceUsers() const override { return users; }
+    bool nightShiftAvailable() const override { return nightLight; }
+    bool nightShiftEnabled() const override { return nightShift; }
+    void setNightShiftEnabled(bool enabled) override
+    {
+        nightShiftRequested = enabled;
+        if (nightShiftFollows)
+            nightShift = enabled;
+        ++nightShiftCalls;
+        changed();
+    }
+    bool canScreenshot() const override { return screenshots; }
+    void takeScreenshot() override { ++screenshotsTaken; }
+    bool canRecordScreen() const override { return records; }
+    bool recording() const override { return recording_; }
+    void startRecording() override
+    {
+        recording_ = true;
+        ++recordStarts;
+        changed();
+    }
+    void stopRecording() override
+    {
+        recording_ = false;
+        ++recordStops;
+        changed();
+    }
+    bool caffeineAvailable() const override { return screenSaver; }
+    bool caffeineEnabled() const override { return caffeine; }
+    void setCaffeineEnabled(bool enabled) override
+    {
+        caffeine = enabled;
+        ++caffeineCalls;
+        changed();
+    }
     shell::MediaState media() const override { return mediaState; }
     void mediaPrevious() override { media_.push_back("previous"); }
     void mediaPlay() override { media_.push_back("play"); }
@@ -87,6 +121,11 @@ public:
     void requestShutdown() override { session.push_back("shutdown"); }
     void openSettings(const std::vector<std::string> &arguments) override { settings.push_back(arguments); }
 
+    // The panel's motion: on, the panel is flown in and pages are slid; off, both
+    // are put where they belong.
+    bool reduceMotion() const override { return reduced; }
+
+    bool reduced = false;
     bool hardware = true;
     bool wifiAdapter = true;
     bool bluetoothAdapter = true;
@@ -107,6 +146,24 @@ public:
     bool allowShutdown = true;
     bool camera = false;
     bool microphone = false;
+    // The four controls the reference adds: the screen's warm end, the two
+    // captures, and the caffeine.
+    bool nightLight = true;
+    bool nightShift = false;
+    // Off by default, so a test that asks for the switch sees whether the panel
+    // waits for the service rather than assuming it.
+    bool nightShiftFollows = false;
+    bool nightShiftRequested = false;
+    int nightShiftCalls = 0;
+    bool screenshots = true;
+    int screenshotsTaken = 0;
+    bool records = true;
+    bool recording_ = false;
+    int recordStarts = 0;
+    int recordStops = 0;
+    bool screenSaver = true;
+    bool caffeine = false;
+    int caffeineCalls = 0;
     int darkRequested = -1;
     int scans = 0;
     int brightnessValue = 63;
