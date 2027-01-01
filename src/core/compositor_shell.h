@@ -370,6 +370,8 @@ private:
     // the shell, and the timer with it, so neither outlives what it calls.
     std::function<bool()> m_shellServiceRegistration;
     base::Timer m_serviceRetry {mainLoop()};
+    // How many times the shell has asked again since the bus last said it was ready.
+    int m_serviceRetryRounds = 0;
 };
 
 } // namespace core

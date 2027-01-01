@@ -27,5 +27,6 @@ extern const cutefish::core::LogCategory cfCompositor;
 extern const cutefish::core::LogCategory cfInput;
 extern const cutefish::core::LogCategory cfInputTransitions;
 extern const cutefish::core::LogCategory cfCursorTransitions;
+extern const cutefish::core::LogCategory cfShellServices;
 
 #endif // CUTEFISH_CORE_LOGGING_H_
