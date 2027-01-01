@@ -922,12 +922,12 @@ public:
     Cell(SessionTile *owner, std::string artwork, std::string caption)
         : m_owner(owner)
         , m_artwork(std::move(artwork))
+        , m_hover(this, [this](double) { requestPaint(); })
     {
         m_icon = addChild<SvgIcon>();
         m_caption = addChild<ui::Label>(std::move(caption));
         m_caption->setElide(ui::Label::Elide::Right);
         m_caption->setFontSize(ui::Theme::current().smallFontSize());
-        m_hover = std::make_unique<HoverFade>(this, [this](double) { requestPaint(); });
         setTracksHover(true);
     }
 
@@ -1029,7 +1029,7 @@ private:
     std::string m_artwork;
     SvgIcon *m_icon;
     ui::Label *m_caption;
-    std::unique_ptr<HoverFade> m_hover;
+    HoverFade m_hover;
     bool m_pressed = false;
     bool m_inside = false;
 };
