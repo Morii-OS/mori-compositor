@@ -310,9 +310,13 @@ def normalize(text: str, ink: str) -> str:
                 else:
                     set_attribute(element, key, ink)
             # A glyph that got its colour from a style block it no longer carries would
-            # be drawn in the renderer's default, which is black on a dark bar.
+            # be drawn in the renderer's default, which is black on a dark bar. Only a shape
+            # that nothing strokes - here or above it - is filled by default: an outline that
+            # inherits its stroke from a group is a drawing, and filling it turns it into a
+            # blob.
+            stroked = bool(inherited_stroke) and inherited_stroke.strip().lower() != "none"
             if tag in ("path", "rect", "circle", "ellipse", "polygon", "polyline", "line"):
-                if attribute(element, "fill") is None and attribute(element, "stroke") is None:
+                if not stroked and attribute(element, "fill") is None and attribute(element, "stroke") is None:
                     set_attribute(element, "fill", ink)
         # The weight is the grid's, not the file's: what inherits it gets it written on
         # it, and a stroke-width with no stroke anywhere goes with the editor that left it.
