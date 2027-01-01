@@ -216,9 +216,10 @@ struct ComponentStyle
 
 struct ControlCenterStyle : ComponentStyle
 {
-    // Separate is Mori's own: the modules are the Control Center, and nothing
-    // lies behind them but the wallpaper.
-    ModulesStyle modules = ModulesStyle::Separate;
+    // The connected body is Mori's own: the modules are joined into one shape, and
+    // nothing lies behind that shape but the wallpaper. A look that wants the tray
+    // of loose modules says `"modules": "separate"`.
+    ModulesStyle modules = ModulesStyle::Grouped;
     // A separate module's glass, over the Control Center's own material.
     GlassMaterial module;
     // The media module's glass, over a separate module's: it is the largest,

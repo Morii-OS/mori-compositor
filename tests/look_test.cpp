@@ -249,7 +249,7 @@ TEST_F(LookTest, TheControlCentersModulesAndFrostAreRead)
     EXPECT_EQ(OsdStyle {}, style.osd);
 }
 
-TEST_F(LookTest, WithoutThemTheModulesAreSeparateWithNoFrostTheirPagesSlideAndKnobsStaySolid)
+TEST_F(LookTest, WithoutThemTheBodyIsConnectedWithNoFrostTheirPagesSlideAndKnobsStaySolid)
 {
     EXPECT_EQ(ControlCenterStyle {}, readLookFile(write(R"({"controlcenter": {}})")).style.controlCenter);
     const ShellStyle style = readLookFile(write(R"({
@@ -257,10 +257,10 @@ TEST_F(LookTest, WithoutThemTheModulesAreSeparateWithNoFrostTheirPagesSlideAndKn
                           "frost": {"blur": 9, "spread": 300, "shade": 0.6}}
     })")).style;
     EXPECT_EQ(ControlCenterStyle {}, style.controlCenter);
-    // The modules stand on the wallpaper unless a look asks for the connected body.
-    EXPECT_EQ(ModulesStyle::Grouped, readLookFile(write(R"({"controlcenter": {"modules": "grouped"}})"))
+    // The connected body is what a machine gets; only the word "separate" takes it away.
+    EXPECT_EQ(ModulesStyle::Separate, readLookFile(write(R"({"controlcenter": {"modules": "separate"}})"))
                                              .style.controlCenter.modules);
-    EXPECT_EQ(ModulesStyle::Separate,
+    EXPECT_EQ(ModulesStyle::Grouped,
               readLookFile(write(R"({"controlcenter": {"modules": 1}})")).style.controlCenter.modules);
     EXPECT_EQ(DetailsStyle::FromModule,
               readLookFile(write(R"({"controlcenter": {"details": "from_module"}})")).style.controlCenter.details);

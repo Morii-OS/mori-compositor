@@ -1303,25 +1303,31 @@ TEST_F(ControlCenterTest, ALookChangeMidwayLeavesTheControlCenterWholeAndItStill
     EXPECT_EQ(windows, shell->windows().size());
 }
 
-// What a machine with no look file gets: the modules themselves, standing on the
-// wallpaper. Nothing is drawn behind them as a panel of its own.
-TEST_F(ControlCenterTest, TheBuiltInLookDrawsSeparateModules)
+// What a machine with no look file gets: the connected body of the reference sheet, whose
+// glass is cut to the body's own outline. Nothing is drawn behind it as a panel of its own -
+// the gaps between the modules are the wallpaper, not a plate - and no module carries a glass
+// of its own, which is what made the panel read as a tray of tiles.
+TEST_F(ControlCenterTest, TheBuiltInLookDrawsTheConnectedBody)
 {
     restyle(ShellStyle {});
-    EXPECT_EQ(ModulesStyle::Separate, shell::shellStyle().controlCenter.modules);
+    EXPECT_EQ(ModulesStyle::Grouped, shell::shellStyle().controlCenter.modules);
     EXPECT_FALSE(shell::shellStyle().controlCenter.frost.spread);
 
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     shell::ShellWindow *window = center->popupWindow(Panel::ControlCenter);
     ASSERT_NE(nullptr, window);
-    ASSERT_TRUE(center->controlCenterView()->isSeparate());
-    // The window's glass is the modules' blur, not a panel: it reaches nowhere
-    // past them.
+    ASSERT_FALSE(center->controlCenterView()->isSeparate());
+    EXPECT_EQ(330, window->drawnBounds().width());
+    // One piece of glass, the window's own, rather than one per module.
+    EXPECT_TRUE(window->surface()->backgroundBlurItems().empty());
+    EXPECT_FALSE(center->controlCenterView()->bodyShape().isEmpty());
     const render::GlassParams glass = window->surface()->glass();
     EXPECT_TRUE(glass.enabled);
     EXPECT_EQ(0, glass.auraSpread);
-    EXPECT_FALSE(window->surface()->backgroundBlurItems().empty());
+    // The shader's bevel follows the rectangle a lens was made for and would not follow the
+    // body's outline, so the rim is left to the view, which strokes the shape itself.
+    EXPECT_EQ(0, glass.rim);
     center->closePanels();
     frames(std::chrono::milliseconds(320));
     test::runFor(std::chrono::milliseconds(5));
