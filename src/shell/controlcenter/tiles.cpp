@@ -916,13 +916,19 @@ const char *const kSessionArtwork[] = {"session-lock", "session-suspend", "sessi
 class SessionTile::Cell final : public ui::View
 {
 public:
-    static constexpr double kContentPadding = 8;
-    static constexpr double kVerticalInset = 4;
+    // The lens the glyph sits in when the pointer is on the button: this much wider
+    // than the glyph, arriving at four fifths of its size and growing into full
+    // while it fades in.
+    static constexpr double kLensRoom = 14;
+    static constexpr double kLensRestScale = 0.8;
+    // Held, the lens is pressed smaller rather than filled harder, which is what a
+    // thing under a finger does.
+    static constexpr double kLensPressedScale = 0.94;
 
     Cell(SessionTile *owner, std::string artwork, std::string caption)
         : m_owner(owner)
         , m_artwork(std::move(artwork))
-        , m_hover(this, [this](double) { requestPaint(); })
+        , m_hover(this, [this](double) { applyInk(); requestPaint(); })
     {
         m_icon = addChild<SvgIcon>();
         m_caption = addChild<ui::Label>(std::move(caption));
@@ -950,7 +956,8 @@ protected:
                 : kLightArtwork;
         m_icon->setFile(panel::artwork(m_artwork, white));
         m_icon->setTint(white && color != kWhite ? std::optional<ui::Color>(color) : std::nullopt);
-        m_caption->setColor(m_owner->isModule() ? panel::moduleTextColor(m_owner) : panel::ink(this));
+        m_ink = m_owner->isModule() ? panel::moduleTextColor(m_owner) : panel::ink(this);
+        applyInk();
 
         const double height = m_caption->sizeHint().height;
         const double content = SessionTile::kIconSize + SessionTile::kTextGap + height;
@@ -958,27 +965,42 @@ protected:
         m_icon->setGeometry({(rect.width - SessionTile::kIconSize) / 2, top, SessionTile::kIconSize,
                             SessionTile::kIconSize});
         m_caption->setGeometry({0, top + SessionTile::kIconSize + SessionTile::kTextGap, rect.width, height});
+        m_lensCentre = {(rect.width - SessionTile::kIconSize) / 2 + SessionTile::kIconSize / 2,
+                        top + SessionTile::kIconSize / 2};
+    }
+
+    // The caption is at four fifths of its ink until the pointer asks for the button.
+    void applyInk()
+    {
+        if (!m_ink) {
+            m_caption->setColor({});
+            return;
+        }
+        const double lift = kCaptionRestInk + (1 - kCaptionRestInk) * m_hover.value();
+        m_caption->setColor(m_ink->withAlpha(m_ink->a / 255.0 * lift));
     }
 
     void paint(ui::Painter &painter) override
     {
         // The affordance comes in under the pointer and goes out with it, as the
-        // chevron and a slider's knob do; a fill that appears with the hover is a
-        // flash, and four of them flashing at once across the row is worse.
+        // chevron and a slider's knob do. It is a lens the glyph sits in rather than a
+        // plate behind the whole cell: four rectangles filling across the row at once
+        // reads as the row being selected, while a lens says which button.
         const double strength = m_hover.value();
         if (strength <= 0)
             return;
-        const ui::RectF rect = localRect();
-        const double height = std::max(0.0, rect.height - 2 * kVerticalInset);
-        const double width = std::min(rect.width, std::max(SessionTile::kIconSize, m_caption->sizeHint().width)
-                        + 2 * kContentPadding);
         const bool pressed = m_pressed && m_inside;
         const ui::Color fill = m_owner->isModule() ? panel::moduleFillColor(m_owner, pressed)
                                                    : panel::plateColor(m_owner, pressed);
         // Held, the fill is itself; resting under the pointer it is a promise of it.
         const double alpha = (pressed ? 1.0 : kRestStrength) * strength;
-        painter.fillRoundedRect({(rect.width - width) / 2, (rect.height - height) / 2, width, height}, height / 2,
-                                fill.withAlpha(fill.a / 255.0 * alpha));
+        const double scale = pressed ? kLensPressedScale : kLensRestScale + (1 - kLensRestScale) * strength;
+        const double side = (SessionTile::kIconSize + kLensRoom) * scale;
+        const ui::RectF lens {m_lensCentre.x - side / 2, m_lensCentre.y - side / 2, side, side};
+        painter.fillEllipse(lens, fill.withAlpha(fill.a / 255.0 * alpha));
+        // The rim is what makes it a lens rather than a smudge: the same ink, twice as
+        // sure of itself, one pixel wide.
+        painter.strokeRoundedRect(lens, side / 2, fill.withAlpha(fill.a / 255.0 * std::min(1.0, alpha * 1.9)), 1);
     }
 
     void hoverChanged() override
@@ -1024,11 +1046,15 @@ protected:
 private:
     // What the fill is worth under the pointer, before a press asks for all of it.
     static constexpr double kRestStrength = 0.55;
+    // What the caption is worth with nothing over the button.
+    static constexpr double kCaptionRestInk = 0.8;
 
     SessionTile *m_owner;
     std::string m_artwork;
     SvgIcon *m_icon;
     ui::Label *m_caption;
+    std::optional<ui::Color> m_ink;
+    ui::PointF m_lensCentre;
     HoverFade m_hover;
     bool m_pressed = false;
     bool m_inside = false;
