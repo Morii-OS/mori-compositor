@@ -151,7 +151,7 @@ private:
     // The look's radii the open panels were made with.
     std::optional<double> m_panelRadius;
     std::optional<double> m_centerRadius;
-    ModulesStyle m_modules = ModulesStyle::Grouped;
+    ModulesStyle m_modules = ModulesStyle::Separate;
     PanelAppearance m_appearance = PanelAppearance::Follow;
     std::string m_icons;
     Audio m_audio;

@@ -216,7 +216,9 @@ struct ComponentStyle
 
 struct ControlCenterStyle : ComponentStyle
 {
-    ModulesStyle modules = ModulesStyle::Grouped;
+    // Separate is Mori's own: the modules are the Control Center, and nothing
+    // lies behind them but the wallpaper.
+    ModulesStyle modules = ModulesStyle::Separate;
     // A separate module's glass, over the Control Center's own material.
     GlassMaterial module;
     // The media module's glass, over a separate module's: it is the largest,
