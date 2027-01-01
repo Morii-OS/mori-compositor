@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <tuple>
 #include <vector>
@@ -636,37 +637,44 @@ private:
             m_changedTimer.start();
     }
 
-    // Asked once, off the main thread's way: a shell that starts before the
-    // service does must not wait for it. The service's signals carry it from
-    // then on.
+    // Asked on the shell's own thread, without waiting for the answer: a shell
+    // that starts before the service does must not wait for it, and must not ask
+    // from a worker thread either - the bus belongs to the thread whose loop
+    // dispatches it. The service's signals carry it from then on.
     void askNightLight()
     {
-        m_nightLightState = base::runInThread(
-                [proxy = m_nightLight] {
-                    const auto available = proxy.property<bool>("available");
-                    const auto enabled = proxy.property<bool>("enabled");
-                    return std::make_tuple(available.value_or(false), enabled.value_or(false));
-                },
-                [this](std::tuple<bool, bool> state) {
-                    m_nightShiftAvailable = std::get<0>(state);
-                    m_nightShift = std::get<1>(state);
-                    scheduleChanged();
-                });
+        readBool(m_nightLight, "available", [this](bool available) {
+            m_nightShiftAvailable = available;
+            scheduleChanged();
+        });
+        readBool(m_nightLight, "enabled", [this](bool enabled) {
+            m_nightShift = enabled;
+            scheduleChanged();
+        });
     }
 
     // Whether there is a screen saver to ask at all. Without one the control
     // would switch nothing and say it had.
     void askScreenSaver()
     {
-        m_screenSaverState = base::runInThread(
-                [proxy = m_bus] {
-                    const dbus::Reply reply = proxy.call("NameHasOwner", std::string(kScreenSaverService));
-                    return reply.value<bool>().value_or(false);
-                },
-                [this](bool owned) {
-                    m_screenSaverThere = owned;
+        m_screenSaverState = m_bus.callAsync(
+                "NameHasOwner",
+                [this](const dbus::Reply &reply) {
+                    m_screenSaverThere = reply.value<bool>().value_or(false);
                     scheduleChanged();
-                });
+                },
+                std::string(kScreenSaverService));
+    }
+
+    // One boolean property, answered on this thread. A service that is not there
+    // answers with an error, which reads as false: a control that cannot be
+    // asked is a control that is off, not one that pretends otherwise.
+    void readBool(const dbus::Proxy &proxy, const char *name, std::function<void(bool)> done)
+    {
+        m_probes.push_back(proxy.getPropertyAsync(name, [done = std::move(done)](const dbus::Reply &reply) {
+            const auto value = reply.value<dbus::Variant>();
+            done(value ? value->get<bool>().value_or(false) : false);
+        }));
     }
 
     void callPrivacy(const char *method, bool enabled)
@@ -738,8 +746,11 @@ private:
     dbus::Proxy m_bus;
     PendingCalls m_calls;
     base::Job m_privacyState;
-    base::Job m_nightLightState;
-    base::Job m_screenSaverState;
+    // The two properties the panel asks for at startup, and whether there is a
+    // screen saver at all. Held so a reply that arrives as the shell is going
+    // away has nothing left to answer.
+    std::vector<dbus::PendingCall> m_probes;
+    dbus::PendingCall m_screenSaverState;
     ScreenCapture *m_capture = nullptr;
     bool m_nightShift = false;
     bool m_nightShiftAvailable = false;
