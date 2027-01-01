@@ -1336,7 +1336,7 @@ TEST_F(ControlCenterTest, TheCardsThePersonKeptAreTheOnesOnThePanel)
     // so the panel is no shorter for it.
     center->setCardShown("camera", false);
     frames(std::chrono::milliseconds(48));
-    EXPECT_FALSE(center->isCardShown(cards::Camera));
+    EXPECT_FALSE(center->isCardShown(shell::cards::Camera));
     EXPECT_FALSE(view->cameraCard()->isVisible());
     EXPECT_EQ(glass - 1, window->surface()->backgroundBlurItems().size());
     EXPECT_EQ(full, window->drawnBounds().height());
@@ -1345,7 +1345,7 @@ TEST_F(ControlCenterTest, TheCardsThePersonKeptAreTheOnesOnThePanel)
     for (const char *name : {"microphone", "screenshot", "record"})
         center->setCardShown(name, false);
     frames(std::chrono::milliseconds(48));
-    EXPECT_EQ(full - int(panel::kModuleCell + panel::kModuleGap), window->drawnBounds().height());
+    EXPECT_EQ(full - int(shell::panel::kModuleCell + shell::panel::kModuleGap), window->drawnBounds().height());
 
     // Back they come, and the panel is what it was.
     for (const char *name : {"camera", "microphone", "screenshot", "record"})
@@ -1368,7 +1368,7 @@ TEST_F(ControlCenterTest, TheCardsThePersonKeptAreTheOnesOnThePanel)
 // rather than hang an empty sheet of glass over the wallpaper.
 TEST_F(ControlCenterTest, AnEmptiedControlCenterHasNothingToShow)
 {
-    for (const cards::Info &info : cards::kInfo)
+    for (const shell::cards::Info &info : shell::cards::kInfo)
         center->setCardShown(info.name, false);
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
@@ -1406,9 +1406,9 @@ TEST_F(ControlCenterTest, ThePanelRemembersWhichCardsWereKeptOut)
 
     shell::ControlCenter reloaded(shell.get(), std::make_unique<FakeServices>(), nullptr,
                                  directory.filePath("shell.conf"));
-    EXPECT_FALSE(reloaded.isCardShown(cards::Battery));
-    EXPECT_FALSE(reloaded.isCardShown(cards::DarkMode));
-    EXPECT_TRUE(reloaded.isCardShown(cards::Camera));
+    EXPECT_FALSE(reloaded.isCardShown(shell::cards::Battery));
+    EXPECT_FALSE(reloaded.isCardShown(shell::cards::DarkMode));
+    EXPECT_TRUE(reloaded.isCardShown(shell::cards::Camera));
 }
 
 TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
