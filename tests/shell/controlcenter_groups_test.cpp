@@ -77,14 +77,14 @@ TEST(ControlCenterGroups, TheBodyKeepsTheReferencesProportions)
         double ratio;
     };
     const std::vector<Measured> measured {
-            {Kind::Connections, 75 / 389},
-            {Kind::Media, 112 / 389},
-            {Kind::Appearance, 75 / 389},
-            {Kind::Privacy, 126 / 389},
-            {Kind::Brightness, 71 / 389},
-            {Kind::Sound, 70 / 389},
-            {Kind::Night, 75 / 389},
-            {Kind::Record, 75 / 389},
+            {Kind::Connections, 75.0 / 389},
+            {Kind::Media, 112.0 / 389},
+            {Kind::Appearance, 75.0 / 389},
+            {Kind::Privacy, 126.0 / 389},
+            {Kind::Brightness, 71.0 / 389},
+            {Kind::Sound, 70.0 / 389},
+            {Kind::Night, 75.0 / 389},
+            {Kind::Record, 75.0 / 389},
     };
     for (const Measured &want : measured) {
         const Group *group = find(layout, want.kind);
@@ -95,11 +95,11 @@ TEST(ControlCenterGroups, TheBodyKeepsTheReferencesProportions)
     // The gaps too. The power row is asked for slimmer than the sheet has it, so it is
     // the one group checked against the sheet rather than matched to it: it must stay
     // the slimmest thing in the body.
-    EXPECT_NEAR(groups::kGap / width, 13.5 / 389, 0.012);
-    EXPECT_NEAR(groups::kSessionGap / width, 22 / 389, 0.012);
+    EXPECT_NEAR(groups::kGap / width, 13.5 / 389.0, 0.012);
+    EXPECT_NEAR(groups::kSessionGap / width, 22.0 / 389.0, 0.012);
     const Group *session = find(layout, Kind::Session);
     ASSERT_TRUE(session);
-    EXPECT_LT(session->rect.height / width, 75 / 389);
+    EXPECT_LT(session->rect.height / width, 75.0 / 389.0);
     EXPECT_GT(session->rect.height / width, 0.15);
 }
 
