@@ -242,6 +242,26 @@ void ControlCenterView::retranslate()
     refresh();
 }
 
+// A card that goes or comes is a module that goes or comes, which is what refresh()
+// works the panel out from: the height the window needs follows through onHeightChanged,
+// and the glass with it.
+void ControlCenterView::setCardsShown(const std::array<bool, size_t(cards::kCount)> &shown)
+{
+    if (shown == m_cards)
+        return;
+    m_cards = shown;
+    refresh();
+}
+
+bool ControlCenterView::allCardsHidden() const
+{
+    for (bool kept : m_cards) {
+        if (kept)
+            return false;
+    }
+    return true;
+}
+
 // The next profile the machine answers for, or an empty string for one profile or none.
 std::string ControlCenterView::nextPowerProfile() const
 {
@@ -266,7 +286,7 @@ void ControlCenterView::refresh()
     const double before = layoutHeight();
 
     m_users->setUsers(m_services.deviceUsers());
-    m_users->setVisible(!m_users->users().empty());
+    m_users->setVisible(!m_users->users().empty() && m_cards[size_t(cards::DeviceUsers)]);
 
     updateConnections();
     m_wireless->setChecked(m_services.wirelessHardwareEnabled() && m_services.wirelessEnabled());
@@ -276,22 +296,24 @@ void ControlCenterView::refresh()
     m_bluetooth->setChecked(m_services.bluetoothEnabled());
     m_bluetooth->setStatus(m_bluetooth->isChecked() ? tr("On") : tr("Off"));
 
+    m_darkMode->setVisible(m_cards[size_t(cards::DarkMode)]);
     m_darkMode->setChecked(ui::Theme::current().darkMode);
     m_darkMode->setStatus(m_darkMode->isChecked() ? tr("On") : tr("Off"));
+    m_doNotDisturb->setVisible(m_cards[size_t(cards::DoNotDisturb)]);
     m_doNotDisturb->setChecked(m_services.doNotDisturb());
     m_doNotDisturb->setStatus(m_doNotDisturb->isChecked() ? tr("On") : tr("Off"));
     // A privacy switch the system has no service for is left out rather than drawn dead:
     // clicking it would change nothing and say the camera was off.
     const bool privacy = m_services.privacySwitchesAvailable();
-    m_camera->setVisible(privacy);
-    m_microphone->setVisible(privacy);
+    m_camera->setVisible(privacy && m_cards[size_t(cards::Camera)]);
+    m_microphone->setVisible(privacy && m_cards[size_t(cards::Microphone)]);
     m_camera->setChecked(m_services.cameraEnabled());
     m_camera->setStatus(m_camera->isChecked() ? tr("On") : tr("Off"));
     m_microphone->setChecked(m_services.microphoneEnabled());
     m_microphone->setStatus(m_microphone->isChecked() ? tr("On") : tr("Off"));
 
     const bool battery = m_services.batteryAvailable();
-    m_battery->setVisible(battery || !m_services.powerProfiles().empty());
+    m_battery->setVisible((battery || !m_services.powerProfiles().empty()) && m_cards[size_t(cards::Battery)]);
     m_battery->setTitle(battery ? tr("Battery") : tr("Power"));
     std::string status = battery ? std::to_string(m_services.chargePercent()) + "%" : std::string();
     const std::string profile = powerProfileName(m_services.powerProfile());
@@ -303,17 +325,17 @@ void ControlCenterView::refresh()
     // switch over displays that cannot be warmed, or a screenshot the shell
     // cannot take, is a picture of a control.
     const bool nightShift = m_services.nightShiftAvailable();
-    m_nightShift->setVisible(nightShift);
+    m_nightShift->setVisible(nightShift && m_cards[size_t(cards::NightShift)]);
     m_nightShift->setChecked(m_services.nightShiftEnabled());
     m_nightShift->setStatus(m_nightShift->isChecked() ? tr("On") : tr("Off"));
-    m_screenshot->setVisible(m_services.canScreenshot());
+    m_screenshot->setVisible(m_services.canScreenshot() && m_cards[size_t(cards::Screenshot)]);
     m_screenshot->setStatus(std::string());
     const bool canRecord = m_services.canRecordScreen();
-    m_record->setVisible(canRecord);
+    m_record->setVisible(canRecord && m_cards[size_t(cards::Record)]);
     m_record->setChecked(m_services.recording());
     m_record->setStatus(m_record->isChecked() ? tr("Recording") : tr("Off"));
     const bool caffeine = m_services.caffeineAvailable();
-    m_caffeine->setVisible(caffeine);
+    m_caffeine->setVisible(caffeine && m_cards[size_t(cards::Caffeine)]);
     m_caffeine->setChecked(m_services.caffeineEnabled());
     m_caffeine->setStatus(m_caffeine->isChecked() ? tr("On") : tr("Off"));
 
@@ -322,19 +344,21 @@ void ControlCenterView::refresh()
     m_session->setCapability(SessionTile::Suspend, m_services.canSuspend());
     m_session->setCapability(SessionTile::Restart, m_services.canRestart());
     m_session->setCapability(SessionTile::Shutdown, m_services.canShutdown());
-    m_session->setVisible(!m_session->shownActions().empty());
+    m_session->setVisible(m_cards[size_t(cards::Power)] && !m_session->shownActions().empty());
 
+    m_media->setVisible(m_cards[size_t(cards::Media)]);
     m_media->setState(m_services.media());
 
-    m_brightness->setVisible(m_services.brightnessEnabled());
+    m_brightness->setVisible(m_services.brightnessEnabled() && m_cards[size_t(cards::Brightness)]);
     m_brightness->slider()->setValue(m_services.brightness());
 
     const bool sink = m_services.hasSink();
-    m_sound->setVisible(sink);
+    const bool sound = sink && m_cards[size_t(cards::Sound)];
+    m_sound->setVisible(sound);
     m_sound->slider()->setValue(sink ? m_services.volume() : 0);
     m_sound->slider()->setIcon(panel::artwork(volumeIconName(sink, m_services.volume()), false));
     // The output button belongs to the sound, so it goes when the sound does.
-    m_output->setVisible(sink);
+    m_output->setVisible(sound);
     m_output->setFile(panel::artwork("audio-output", panel::dark(this)));
     m_output->setTint(panel::ink(this));
 
@@ -345,18 +369,24 @@ void ControlCenterView::refresh()
 
 void ControlCenterView::updateConnections()
 {
-    const bool bluetooth = m_services.bluetoothAvailable();
+    // What the machine answers for and what the user kept. The squeeze that
+    // leaves ethernet out of a body already holding Wi-Fi and Bluetooth is
+    // about the controls it has to find room for, so it is worked out from what
+    // will be drawn rather than from what the machine could offer.
+    const bool bluetooth = m_services.bluetoothAvailable() && m_cards[size_t(cards::Bluetooth)];
+    const bool wireless = m_services.wirelessHardwareEnabled();
     m_bluetooth->setVisible(bluetooth);
     if (m_separate) {
-        m_wireless->setVisible(m_services.wirelessHardwareEnabled());
+        m_wireless->setVisible(wireless && m_cards[size_t(cards::Wireless)]);
         m_ethernet->setVisible(false);
         return;
     }
 
     const NetworkDevices devices = m_services.networkDevices();
     const bool ethernet = devices.ethernet != NetworkDevices::Ethernet::NoCarrier;
-    m_wireless->setVisible(devices.wifi);
-    m_ethernet->setVisible(ethernet && !(devices.wifi && bluetooth));
+    m_wireless->setVisible(devices.wifi && m_cards[size_t(cards::Wireless)]);
+    m_ethernet->setVisible(ethernet && m_cards[size_t(cards::Ethernet)]
+            && !(m_wireless->isVisible() && bluetooth));
     m_ethernet->setChecked(devices.ethernet == NetworkDevices::Ethernet::Connected);
     m_ethernet->setStatus(ethernetStatus(devices.ethernet));
 
@@ -407,7 +437,10 @@ double ControlCenterView::separateHeight() const
     std::vector<double> heights;
     if (m_users->isVisible())
         heights.push_back(m_users->heightForWidth(kSeparateWidth));
-    heights.push_back(2 * cell + gap);
+    // The connections column and the media square are one row of the grid: it is
+    // there while either of them is.
+    if (!pills().empty() || m_media->isVisible())
+        heights.push_back(2 * cell + gap);
     for (const TileSlider *slider : {m_brightness, m_sound}) {
         if (slider->isVisible())
             heights.push_back(slider->heightForWidth(kSeparateWidth));
@@ -422,6 +455,9 @@ double ControlCenterView::separateHeight() const
     double height = 0;
     for (double value : heights)
         height += value;
+    // Nothing kept and nothing to answer for: there is no row to put a gap after.
+    if (heights.empty())
+        return 0;
     return height + (heights.size() - 1) * gap;
 }
 
@@ -442,13 +478,21 @@ void ControlCenterView::layoutSeparate()
     }
 
     const double half = 2 * cell + gap;
-    double pillY = y;
-    for (CardItem *pill : pills()) {
-        pill->setGeometry({0, pillY, half, cell});
-        pillY += cell + gap;
+    const std::vector<CardItem *> connections = pills();
+    const bool media = m_media->isVisible();
+    if (!connections.empty() || media) {
+        // Side by side, or alone across the row: a pill that stopped half way
+        // because the media square was hidden would leave a hole in the grid.
+        const double pillWidth = media ? half : kSeparateWidth;
+        double pillY = y;
+        for (CardItem *pill : connections) {
+            pill->setGeometry({0, pillY, pillWidth, cell});
+            pillY += cell + gap;
+        }
+        if (media)
+            m_media->setGeometry({connections.empty() ? 0.0 : half + gap, y, half, half});
+        y += half + gap;
     }
-    m_media->setGeometry({half + gap, y, half, half});
-    y += half + gap;
 
     for (TileSlider *slider : {m_brightness, m_sound}) {
         if (!slider->isVisible())

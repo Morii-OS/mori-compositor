@@ -7,9 +7,14 @@
 #include <algorithm>
 #include <cmath>
 
+#include "base/dbus.h"
 #include "base/event_loop.h"
+#include "base/logging.h"
+#include "base/settings.h"
 #include "compositor/surface.h"
 #include "core/main_loop.h"
+#include "core/preferences.h"
+#include "shell/common/file_thread.h"
 #include "shell/controlcenter/control_center_view.h"
 #include "shell/controlcenter/level_slider.h"
 #include "shell/controlcenter/panel_style.h"
@@ -29,6 +34,8 @@
 #include "ui/window.h"
 
 namespace cutefish::shell {
+
+static const base::LogCategory cfControlCenterService("cutefish.shell.controlcenter");
 
 static constexpr int kBarHeight = 32;
 
@@ -101,11 +108,13 @@ private:
 };
 
 ControlCenter::ControlCenter(Shell *shell, std::unique_ptr<ControlCenterServices> services,
-                             PowerActions *powerActions)
+                             PowerActions *powerActions, std::string settingsPath)
     : m_shell(shell)
     , m_services(std::move(services))
     , m_powerActions(powerActions)
+    , m_settingsPath(settingsPath.empty() ? preferencesFile("shell") : std::move(settingsPath))
 {
+    loadCards();
     m_subscriptions.push_back(m_services->changed.connect([this] { refresh(); }));
     m_subscriptions.push_back(m_services->vpnFailed.connect(
             [this](const std::string &name, const std::string &message) { vpnFailed.emit(name, message); }));
@@ -158,6 +167,9 @@ ControlCenter::~ControlCenter()
 {
     *m_alive = false;
     m_subscriptions.clear();
+    if (m_service && m_shell->bus())
+        m_shell->bus()->releaseName("org.cutefish.ControlCenter");
+    m_service.reset();
     m_closing = Open();
     for (Open &open : m_open) {
         open.presence.reset();
@@ -168,10 +180,65 @@ ControlCenter::~ControlCenter()
 
 std::unique_ptr<ControlCenter> ControlCenter::create(Shell *shell, MenuBar &menuBar,
                                                      NotificationSettings *notifications,
-                                                     ScreenCapture *capture)
+                                                     ScreenCapture *capture, std::string settingsPath)
 {
     return std::make_unique<ControlCenter>(shell, createSessionServices(shell, menuBar, notifications, capture),
-                                           &menuBar.powerActions());
+                                           &menuBar.powerActions(), std::move(settingsPath));
+}
+
+// The cards the person kept. They are the user's half of whether a module is on
+// the panel; the system's half - a camera the machine has, a Night Shift the
+// displays can be warmed for - is worked out by the view itself.
+void ControlCenter::loadCards()
+{
+    const base::Settings settings(m_settingsPath);
+    for (size_t i = 0; i < cards::kInfo.size(); ++i)
+        m_cards[i] = settings.boolValue(cards::kInfo[i].key, true);
+}
+
+void ControlCenter::applyCards()
+{
+    for (Open &open : m_open) {
+        if (open.controlCenter)
+            open.controlCenter->setCardsShown(m_cards);
+    }
+    // A panel on its way out is still on the screen, and its modules are still
+    // the ones that were there when it began to go.
+    if (m_closing.controlCenter)
+        m_closing.controlCenter->setCardsShown(m_cards);
+}
+
+void ControlCenter::setCardShown(std::string_view name, bool shown)
+{
+    const std::optional<cards::Id> card = cards::fromName(name);
+    if (!card || m_cards[size_t(*card)] == shown)
+        return;
+    m_cards[size_t(*card)] = shown;
+    // The Control Center owns these keys the way the menu bar owns its cells: a
+    // Settings that wrote shell.conf behind the panel's back would leave the
+    // desktop disagreeing with what is drawn.
+    const char *key = cards::info(*card).key;
+    writeSettings(m_settingsPath, [key, shown](base::Settings &settings) { settings.setValue(key, shown); });
+    applyCards();
+}
+
+bool ControlCenter::registerService()
+{
+    if (m_service)
+        return true;
+    base::dbus::Connection *bus = m_shell->bus();
+    if (!bus)
+        return false;
+    auto object = std::make_unique<base::dbus::Object>(bus, "/ControlCenter", "org.cutefish.ControlCenter");
+    object->addMethod(
+            "setCardShown", [this](const std::string &name, bool shown) { setCardShown(name, shown); },
+            base::dbus::ArgumentNames{{"card", "shown"}, {}});
+    if (!object->publish() || !bus->requestName("org.cutefish.ControlCenter", base::dbus::Connection::DoNotQueue)) {
+        CF_WARNING(cfControlCenterService) << "Cannot own org.cutefish.ControlCenter";
+        return false;
+    }
+    m_service = std::move(object);
+    return true;
 }
 
 size_t ControlCenter::index(Panel panel)
@@ -349,12 +416,20 @@ void ControlCenter::openPanel(Panel panel, ShellWindow *bar, const base::Rect &a
         if (turnBack(bar, anchor))
             return;
         finishClosing();
+        // A Control Center the person emptied has no module to draw and nothing
+        // to reach for, so it does not open: an empty sheet of glass over the
+        // wallpaper is not a panel. Settings is where a card comes back.
+        if (std::none_of(m_cards.begin(), m_cards.end(), [](bool kept) { return kept; }))
+            return;
     }
 
     std::unique_ptr<ui::View> content;
     switch (panel) {
     case Panel::ControlCenter: {
         auto view = std::make_unique<ControlCenterView>(*m_services);
+        // The cards the person kept, before the panel is measured: its size is
+        // the size of what it will hold.
+        view->setCardsShown(m_cards);
         open.controlCenter = view.get();
         view->onWirelessDetail = [this] { showDetail(std::make_unique<NetworkPanel>(*m_services)); };
         view->onEthernetDetail = [this] { showDetail(std::make_unique<EthernetPanel>(*m_services)); };

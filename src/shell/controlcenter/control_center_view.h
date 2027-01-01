@@ -5,12 +5,14 @@
 #ifndef CUTEFISH_SHELL_CONTROLCENTER_CONTROL_CENTER_VIEW_H_
 #define CUTEFISH_SHELL_CONTROLCENTER_CONTROL_CENTER_VIEW_H_
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
 
 #include "render/glass.h"
+#include "shell/controlcenter/cards.h"
 #include "shell/controlcenter/control_center_groups.h"
 #include "shell/controlcenter/panel_style.h"
 #include "shell/glass_presence.h"
@@ -48,6 +50,18 @@ public:
 
     void refresh();
     void retranslate();
+
+    // The cards the user keeps in the Control Center. A card is shown when the
+    // user keeps it and the system can answer for it; these are the user's half
+    // of that, and they say nothing about the machine. All of them until someone
+    // hands over what a shell.conf asked for.
+    void setCardsShown(const std::array<bool, size_t(cards::kCount)> &shown);
+    const std::array<bool, size_t(cards::kCount)> &cardsShown() const { return m_cards; }
+    bool isCardShown(cards::Id card) const { return m_cards[size_t(card)]; }
+    // The user kept none of them. Whether the machine could answer for any is
+    // another question; a panel with nothing to offer is not opened.
+    bool allCardsHidden() const;
+
     double windowHeight(double scale) const;
     bool isSeparate() const { return m_separate; }
     double width() const { return m_separate ? kSeparateWidth : kWidth; }
@@ -183,6 +197,8 @@ private:
     std::unique_ptr<ui::Animation> m_resize;
     ui::View *m_detailSource = nullptr;
     bool m_darkModeShown = false;
+    // What the user kept, every card until told otherwise.
+    std::array<bool, size_t(cards::kCount)> m_cards = cards::allShown();
     // As the look had it when this was made.
     bool m_separate = false;
 };

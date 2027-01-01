@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "base/dbus.h"
+#include "base/settings.h"
 #include "compositor/compositor.h"
 #include "core/main_loop.h"
 #include "compositor/surface.h"
@@ -25,6 +26,8 @@
 #include "render/renderer.h"
 #include "scene/node.h"
 #include "scene/scene.h"
+#include "shell/common/file_thread.h"
+#include "shell/controlcenter/cards.h"
 #include "shell/controlcenter/control_center.h"
 #include "shell/controlcenter/control_center_groups.h"
 #include "shell/controlcenter/control_center_view.h"
@@ -132,7 +135,8 @@ protected:
 
         auto fake = std::make_unique<FakeServices>();
         services = fake.get();
-        center = shell->addComponent(std::make_unique<shell::ControlCenter>(shell.get(), std::move(fake), nullptr));
+        center = shell->addComponent(std::make_unique<shell::ControlCenter>(shell.get(), std::move(fake), nullptr,
+                                                                           directory.filePath("shell.conf")));
         frame();
     }
 
@@ -1310,6 +1314,101 @@ TEST_F(ControlCenterTest, TheBuiltInLookDrawsSeparateModules)
     center->closePanels();
     frames(std::chrono::milliseconds(320));
     test::runFor(std::chrono::milliseconds(5));
+}
+
+// What the person keeps out of the Control Center is out of it: not drawn, asking
+// for no glass, and taking no room in the grid. What is kept is the panel.
+TEST_F(ControlCenterTest, TheCardsThePersonKeptAreTheOnesOnThePanel)
+{
+    ShellStyle style;
+    style.controlCenter.modules = ModulesStyle::Separate;
+    restyle(style);
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    shell::ShellWindow *window = center->popupWindow(Panel::ControlCenter);
+    ASSERT_NE(nullptr, window);
+    shell::ControlCenterView *view = center->controlCenterView();
+    const int full = window->drawnBounds().height();
+    const size_t glass = window->surface()->backgroundBlurItems().size();
+    ASSERT_TRUE(view->cameraCard()->isVisible());
+
+    // One disc out of two rows: it is gone, but the row it hung in is still a row,
+    // so the panel is no shorter for it.
+    center->setCardShown("camera", false);
+    frames(std::chrono::milliseconds(48));
+    EXPECT_FALSE(center->isCardShown(cards::Camera));
+    EXPECT_FALSE(view->cameraCard()->isVisible());
+    EXPECT_EQ(glass - 1, window->surface()->backgroundBlurItems().size());
+    EXPECT_EQ(full, window->drawnBounds().height());
+
+    // Out as far as the discs' second row: the row goes with them.
+    for (const char *name : {"microphone", "screenshot", "record"})
+        center->setCardShown(name, false);
+    frames(std::chrono::milliseconds(48));
+    EXPECT_EQ(full - int(panel::kModuleCell + panel::kModuleGap), window->drawnBounds().height());
+
+    // Back they come, and the panel is what it was.
+    for (const char *name : {"camera", "microphone", "screenshot", "record"})
+        center->setCardShown(name, true);
+    frames(std::chrono::milliseconds(48));
+    EXPECT_EQ(full, window->drawnBounds().height());
+    EXPECT_EQ(glass, window->surface()->backgroundBlurItems().size());
+    EXPECT_TRUE(view->cameraCard()->isVisible());
+
+    // A name that is nobody's card changes nothing.
+    center->setCardShown("the-moon", false);
+    EXPECT_TRUE(view->cameraCard()->isVisible());
+
+    center->closePanels();
+    frames(std::chrono::milliseconds(320));
+    test::runFor(std::chrono::milliseconds(5));
+}
+
+// A Control Center emptied in Settings has no module to draw, so it does not open
+// rather than hang an empty sheet of glass over the wallpaper.
+TEST_F(ControlCenterTest, AnEmptiedControlCenterHasNothingToShow)
+{
+    for (const cards::Info &info : cards::kInfo)
+        center->setCardShown(info.name, false);
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
+    EXPECT_EQ(nullptr, center->popupWindow(Panel::ControlCenter));
+
+    // One card back and it is a panel again, holding that card and no other.
+    center->setCardShown("dark-mode", true);
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
+    shell::ControlCenterView *view = center->controlCenterView();
+    EXPECT_TRUE(view->darkModeCard()->isVisible());
+    EXPECT_FALSE(view->wirelessCard()->isVisible());
+    EXPECT_FALSE(view->cameraCard()->isVisible());
+    EXPECT_FALSE(view->session()->isVisible());
+    center->closePanels();
+    frames(std::chrono::milliseconds(320));
+    test::runFor(std::chrono::milliseconds(5));
+}
+
+// The cards are kept in shell.conf, which the panel owns: the next session starts
+// with the same ones, and a card nobody spoke about keeps the shipped answer.
+TEST_F(ControlCenterTest, ThePanelRemembersWhichCardsWereKeptOut)
+{
+    center->setCardShown("battery", false);
+    center->setCardShown("dark-mode", false);
+    shell::waitForFileThread();
+
+    const base::Settings saved(directory.filePath("shell.conf"));
+    EXPECT_FALSE(saved.boolValue("ControlCenter/ShowBattery", true));
+    EXPECT_FALSE(saved.boolValue("ControlCenter/ShowDarkMode", true));
+    EXPECT_TRUE(saved.boolValue("ControlCenter/ShowCamera", true));
+    EXPECT_FALSE(saved.contains("ControlCenter/ShowCamera"));
+
+    shell::ControlCenter reloaded(shell.get(), std::make_unique<FakeServices>(), nullptr,
+                                 directory.filePath("shell.conf"));
+    EXPECT_FALSE(reloaded.isCardShown(cards::Battery));
+    EXPECT_FALSE(reloaded.isCardShown(cards::DarkMode));
+    EXPECT_TRUE(reloaded.isCardShown(cards::Camera));
 }
 
 TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
