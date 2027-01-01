@@ -804,10 +804,42 @@ void DrmBackend::onSessionActiveChanged(bool active)
         // The seat is about to go away; stop touching KMS before acknowledging.
         for (const auto &output : m_outputs)
             output->disable();
+        // And let go of the master role with it. Whoever is coming to the front -
+        // a session taking over from the login screen, in the ordinary case - cannot
+        // become master while a compositor that is no longer displaying anything
+        // still is. Measured on a disposable guest over a real login: the session's
+        // compositor held no DRM device at all until 7 s after its seat was enabled,
+        // the login screen's compositor held card0 the whole time, and the session's
+        // first commits came back as "Atomic commit failed (flip): Permission denied".
+        setMaster(false);
         return;
     }
 
+    // logind handed the display back; without the master role every modeset and
+    // page flip on it is refused, so this is what makes a return to this session
+    // show something.
+    setMaster(true);
     invalidateOutputs();
+}
+
+void DrmBackend::setMaster(bool master)
+{
+    const auto apply = [master](DrmBackend *device) {
+        const int fd = device ? device->fd() : -1;
+        if (fd < 0)
+            return;
+        const int taken = master ? drmSetMaster(fd) : drmDropMaster(fd);
+        // Refused because somebody else legitimately holds it is the state a paused
+        // seat is in; anything else is worth saying, because every commit after it
+        // will fail.
+        if (taken != 0 && errno != EACCES)
+            CF_WARNING(cfDrm).printf("%s of %s failed: %s", master ? "Taking master" : "Dropping master",
+                                     device->devicePath().c_str(), strerror(errno));
+    };
+
+    apply(this);
+    for (const auto &device : m_devices)
+        apply(device.get());
 }
 
 } // namespace cutefish::backend

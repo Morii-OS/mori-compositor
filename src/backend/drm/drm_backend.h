@@ -102,6 +102,10 @@ private:
     void stopWatching();
     void onDrmEvent();
     void onSessionActiveChanged(bool active);
+    // The master role on every card this backend holds, asked for when the seat
+    // comes and given up when it goes: a compositor that is no longer displaying
+    // anything must not be the reason the next one cannot modeset.
+    void setMaster(bool master);
     void closeDevice();
     void retireDevice();
 
