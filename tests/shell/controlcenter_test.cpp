@@ -106,6 +106,12 @@ protected:
     void SetUp() override
     {
         shell::setShellDataDirectoryForTesting(CUTEFISH_SOURCE_DIR "/data/shell");
+        // Most of this suite measures the connected body, so it asks for the body
+        // rather than inheriting one: the built-in look draws separate modules, and
+        // TheBuiltInLookDrawsSeparateModules is what says so.
+        ShellStyle grouped;
+        grouped.controlCenter.modules = ModulesStyle::Grouped;
+        shell::setShellStyle(grouped);
         scene.setSize(kOutput.size());
         manager.setOutputBounds(kOutput);
         manager.setExclusiveZone(&dock, wm::ScreenEdge::Bottom, kDock);
@@ -1280,6 +1286,30 @@ TEST_F(ControlCenterTest, ALookChangeMidwayLeavesTheControlCenterWholeAndItStill
     frames(std::chrono::milliseconds(320));
     test::runFor(std::chrono::milliseconds(5));
     EXPECT_EQ(windows, shell->windows().size());
+}
+
+// What a machine with no look file gets: the modules themselves, standing on the
+// wallpaper. Nothing is drawn behind them as a panel of its own.
+TEST_F(ControlCenterTest, TheBuiltInLookDrawsSeparateModules)
+{
+    restyle(ShellStyle {});
+    EXPECT_EQ(ModulesStyle::Separate, shell::shellStyle().controlCenter.modules);
+    EXPECT_FALSE(shell::shellStyle().controlCenter.frost.spread);
+
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    shell::ShellWindow *window = center->popupWindow(Panel::ControlCenter);
+    ASSERT_NE(nullptr, window);
+    ASSERT_TRUE(center->controlCenterView()->isSeparate());
+    // The window's glass is the modules' blur, not a panel: it reaches nowhere
+    // past them.
+    const render::GlassParams glass = window->surface()->glass();
+    EXPECT_TRUE(glass.enabled);
+    EXPECT_EQ(0, glass.auraSpread);
+    EXPECT_FALSE(window->surface()->backgroundBlurItems().empty());
+    center->closePanels();
+    frames(std::chrono::milliseconds(320));
+    test::runFor(std::chrono::milliseconds(5));
 }
 
 TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
