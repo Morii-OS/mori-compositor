@@ -804,7 +804,10 @@ void ControlCenterView::paint(ui::Painter &painter)
     // The body's own edge. The glass is cut to this shape but its bevel follows
     // the rectangle the lens was made for, so the line the eye reads as the
     // panel's edge is drawn here, along the shape that is really its edge.
-    painter.strokePath(m_bodyShape, panel::textColor(this, 0.18), 1);
+    // The reference sheet's rim is two pixels wide and some 28 levels brighter than
+    // the fill beside it, which is a wider and softer line than the one this drew at
+    // 0.18; the pair below is what measures out as that rim.
+    painter.strokePath(m_bodyShape, panel::textColor(this, 0.14), 2);
     const ui::Color hairline = panel::textColor(this, 0.12);
     for (const groups::Group &group : m_body.groups) {
         for (const ui::RectF &divider : group.dividers) {
