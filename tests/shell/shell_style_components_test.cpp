@@ -685,6 +685,9 @@ TEST_F(ShellStyleComponentsTest, ALookHangsTheOsdUnderItsBarItemAsAModule)
 {
     using Item = shell::MenuBarLevelItems::Item;
     ShellStyle style = hung();
+    // The body, not a grid: this is the OSD as one tile of the connected panel.
+    // BesideSeparateModulesAHungOsdIsLaidOutAsOneOfThem is the other case.
+    style.controlCenter.modules = ModulesStyle::Grouped;
     style.controlCenter.module.refraction = 20;
     style.controlCenter.moduleRadius = 22;
     restyle(style);

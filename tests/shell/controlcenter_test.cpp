@@ -111,10 +111,11 @@ protected:
         shell::setShellDataDirectoryForTesting(CUTEFISH_SOURCE_DIR "/data/shell");
         // Most of this suite measures the connected body, so it asks for the body
         // rather than inheriting one: the built-in look draws separate modules, and
-        // TheBuiltInLookDrawsSeparateModules is what says so.
-        ShellStyle grouped;
-        grouped.controlCenter.modules = ModulesStyle::Grouped;
-        shell::setShellStyle(grouped);
+        // TheBuiltInLookDrawsSeparateModules is what says so. The ask goes in once
+        // the shell exists: the shell's theme follower writes the style back while
+        // the shell is built, and with no theme in front of it that write is the
+        // built-in look, which would undo this one.
+        const ShellStyle body = groupedStyle();
         scene.setSize(kOutput.size());
         manager.setOutputBounds(kOutput);
         manager.setExclusiveZone(&dock, wm::ScreenEdge::Bottom, kDock);
@@ -123,6 +124,7 @@ protected:
         shell::ShellEnvironment environment {&compositor, &manager, &seat};
         environment.servicesSettings = directory.filePath("services.conf");
         shell = std::make_unique<shell::Shell>(environment);
+        restyle(body);
         shell->setApplications(std::make_unique<test::FakeApplications>());
         shell->setTaskWindows(std::make_unique<test::FakeTaskWindows>());
 
@@ -177,6 +179,15 @@ protected:
             frameTime += 16;
             frame();
         }
+    }
+
+    // The connected body, on top of whatever else a test is asking about. A
+    // default ShellStyle now draws separate modules, so a test that measures the
+    // body has to say which of the two it means.
+    static ShellStyle groupedStyle(ShellStyle style = {})
+    {
+        style.controlCenter.modules = ModulesStyle::Grouped;
+        return style;
     }
 
     static PresenceStyle presence()
@@ -745,7 +756,7 @@ TEST_F(ControlCenterTest, TheBarsItemsOpenEveryPanel)
 
 TEST_F(ControlCenterTest, TheControlCenterAndTheBarsPanelsTakeTheirOwnStyles)
 {
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.radius = 22;
     style.controlCenter.material.saturation = 1.6;
     style.menubarPanel.radius = 12;
@@ -911,7 +922,7 @@ TEST_F(ControlCenterTest, WithAPresenceTheControlCentersGlassComesAndGoesAndItsW
     test::runFor(std::chrono::milliseconds(5));
     const size_t windows = shell->windows().size();
 
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.presence = presence();
     restyle(style);
     int changes = 0;
@@ -1101,7 +1112,7 @@ TEST_F(ControlCenterTest, TheDevicesOwnControlsAnswerForTheDevice)
 // that is where it looks like it is can be clicked where it looks like it is.
 TEST_F(ControlCenterTest, TheControlCentreAssemblesItselfFromTheTopDown)
 {
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.presence = presence();
     restyle(style);
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
@@ -1663,7 +1674,7 @@ TEST_F(ControlCenterTest, SeparateModulesDrawTheirContentsAtTheirOwnSizes)
     center->closePanels();
 
     // Grouped, a page keeps its plain link and its capsule slider.
-    restyle({});
+    restyle(groupedStyle());
     center->openPanel(Panel::Volume, bar.get(), item(293));
     frame();
     auto *panel = dynamic_cast<shell::VolumePanel *>(center->statusPanel(Panel::Volume));
@@ -1691,9 +1702,16 @@ TEST_F(ControlCenterTest, EachSeparateModulesLensFitsItsSize)
     ASSERT_EQ(16u, items.size());
     const render::GlassParams module = shell::panel::moduleGlass();
     // The pills, the sliders and the circles wear the module's material.
-    // The rows below the discs are modules too, in the same material.
-    for (size_t i : {1u, 2u, 4u, 5u, 6u, 9u, 14u, 15u})
+    // The charge row is a module too, in the same material.
+    for (size_t i : {1u, 2u, 4u, 5u, 6u, 9u, 14u})
         EXPECT_EQ(module, *items[i].glass) << i;
+    // The session row is sized by its words, so it is now shorter than the look's
+    // lens over a module: like the small capsule it keeps that lens within itself.
+    EXPECT_EQ(center->controlCenterView()->glassOf(center->controlCenterView()->session()),
+              *items[15].glass);
+    EXPECT_LT(items[15].glass->displacement, module.displacement);
+    EXPECT_EQ(module.bevel, items[15].glass->bevel);
+    EXPECT_EQ(module.tintAlpha, items[15].glass->tintAlpha);
     // The media module, the largest, takes the look's wider lens over it.
     const render::GlassParams media = *items[3].glass;
     EXPECT_EQ(base::RectF(152, 38, 140, 140), items[3].rect);
@@ -1720,9 +1738,9 @@ TEST_F(ControlCenterTest, EachSeparateModulesLensFitsItsSize)
 
 TEST_F(ControlCenterTest, GroupedModulesDrawNoGlassOfTheirOwn)
 {
-    // Module and frost values alone change nothing: the modules stay tiles
-    // on the one panel.
-    ShellStyle style;
+    // On the body, module and frost values alone change nothing: the modules stay
+    // tiles on the one panel.
+    ShellStyle style = groupedStyle();
     style.controlCenter.module.refraction = 20;
     style.controlCenter.frost = {2.0, 120.0, 0.1};
     restyle(style);
@@ -2000,7 +2018,7 @@ TEST_F(ControlCenterTest, ChangingHowTheModulesAreDrawnClosesTheControlCenter)
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     EXPECT_EQ(292, center->popupWindow(Panel::ControlCenter)->drawnBounds().width());
-    restyle({});
+    restyle(groupedStyle());
     test::runFor(std::chrono::milliseconds(5));
     EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
 }
@@ -2122,7 +2140,7 @@ TEST_F(ControlCenterTest, ADetailPageSlidesOverSeparateModulesOnThePanelsGlass)
 
 TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsTileOnTheOnePanel)
 {
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.details = DetailsStyle::FromModule;
     restyle(style);
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
@@ -2311,7 +2329,7 @@ TEST_F(ControlCenterTest, AHeldSliderKnobStaysSolidUntilTheLookLiftsItIntoALens)
     release();
     frames(std::chrono::milliseconds(300));
 
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.knob = KnobStyle::Lens;
     restyle(style);
     ASSERT_TRUE(center->isOpen(Panel::ControlCenter));

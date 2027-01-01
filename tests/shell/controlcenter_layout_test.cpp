@@ -40,7 +40,11 @@ TEST(ControlCenterLayout, DefaultPanelFitsTheAvailableConnections)
 {
     toolkit::application();
     shell::setShellDataDirectoryForTesting(CUTEFISH_SOURCE_DIR "/data/shell");
-    shell::setShellStyle({});
+    // The connected body: this measures the rows and pills of one panel, and the
+    // built-in look now draws separate modules, so the body is asked for by name.
+    ShellStyle body;
+    body.controlCenter.modules = ModulesStyle::Grouped;
+    shell::setShellStyle(body);
     using Ethernet = shell::NetworkDevices::Ethernet;
     enum Card { Wifi, Wired, Bluetooth, None };
     struct Case {
