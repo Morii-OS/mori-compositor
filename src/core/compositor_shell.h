@@ -158,6 +158,9 @@ private:
     bool initDisplay();
     void initXwayland();
     void initShell();
+    // Asks the bus for the shell's names until it says yes; see
+    // m_shellServiceRegistration.
+    void registerShellServices();
     std::string shortcutText(const std::string &key, uint32_t modifiers, bool activeWindow);
     std::function<bool(const std::string &, uint32_t)> shortcutMatcher(uint32_t keysym, uint32_t modifiers,
                                                                         uint32_t evdevCode);
@@ -362,6 +365,11 @@ private:
     base::Subscription m_menuBarAgentControl;
     std::vector<base::Subscription> m_shellSubscriptions;
     std::vector<base::Subscription> m_compositorSubscriptions;
+
+    // The shell's bus names, asked for until the bus hands them over. Goes with
+    // the shell, and the timer with it, so neither outlives what it calls.
+    std::function<bool()> m_shellServiceRegistration;
+    base::Timer m_serviceRetry {mainLoop()};
 };
 
 } // namespace core
