@@ -249,9 +249,9 @@ void DockWindow::layoutItems()
     const int panelStart = int(std::floor(m_start + 0.5));
     const int panelEnd = int(std::floor(m_start + m_length + 0.5));
     const int gap = edgeGap();
-    // The container's place across the window. It is held by its middle rather than by the
-    // side that touches the screen edge, so half of every change to its thickness goes
-    // towards that edge and half away from it and the icons stay where they were.
+    // The container's place across the window: its edge on the gap the placement control names,
+    // so a dock stands where the slider puts it whatever its thickness, and the icons stay in
+    // the middle of the glass it is drawn around.
     const int panelAcross = panelAcrossStart(int(drawnThickness));
     const base::Rect panel = bottom
             ? base::Rect(panelStart, panelAcross, panelEnd - panelStart, int(drawnThickness))

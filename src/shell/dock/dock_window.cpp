@@ -529,26 +529,23 @@ int DockWindow::windowAcross(int thickness) const
     // - so the room behind the container is already counted here and only the ground in front
     // of it has to be added. At the dock the icons draw for themselves the ground is exactly
     // the edge gap, which is the window the shell has always made.
-    const int needed = int(std::ceil(panelNearEdge(m_metrics.thickness()) + thickness));
+    const int needed = int(std::ceil(panelNearEdge() + thickness));
     return (std::max(thickness + edgeGap(), needed) + step - 1) / step * step;
 }
 
-double DockWindow::panelCentre() const
+double DockWindow::panelNearEdge() const
 {
-    return DockMetrics::containerCentreFromEdge(edgeGap());
-}
-
-double DockWindow::panelNearEdge(int thickness) const
-{
-    // Grown equally towards the edge of the screen and away from it, until the edge stops
-    // it: a dock cannot hang outside the screen, so what will not fit below goes above.
-    return std::max(0.0, panelCentre() - thickness / 2.0);
+    // The container's edge lies on the gap the placement control names, so the number a
+    // person sets is the space between the dock and the edge of the screen whatever the
+    // container's thickness, and the minimum of the slider puts the glass on the edge.
+    // Docked has no gap by definition, which edgeGap() already says.
+    return DockMetrics::containerEdgeFromScreen(edgeGap());
 }
 
 int DockWindow::panelAcrossStart(int thickness) const
 {
     const DockSettings::Direction direction = m_dock->settings().direction();
-    const double near = panelNearEdge(thickness);
+    const double near = panelNearEdge();
     if (direction == DockSettings::Left)
         return int(std::round(near));
     const int across = direction == DockSettings::Bottom ? m_windowRect.height() : m_windowRect.width();
@@ -807,11 +804,10 @@ void DockWindow::updateStrut()
     const Shell::Output *output = m_shell->output({});
     if (!output)
         return;
-    // The band the container actually covers, from the edge of the screen inwards. The
-    // dock is anchored by its middle, so a thin container sits away from the edge and the
-    // space in front of it is still the dock's own ground: a window placed there would be
-    // under the dock rather than beside it.
-    const int thickness = int(std::ceil(panelNearEdge(m_metrics.thickness()) + m_metrics.thickness())) + 1;
+    // The band the container actually covers, from the edge of the screen inwards: the gap the
+    // placement control names, plus the glass. The ground in front of the container belongs to
+    // the dock as well, so a window placed there would be under the dock rather than beside it.
+    const int thickness = int(std::ceil(panelNearEdge() + m_metrics.thickness())) + 1;
     wm::ScreenEdge edge = wm::ScreenEdge::Bottom;
     switch (settings.direction()) {
     case DockSettings::Left:

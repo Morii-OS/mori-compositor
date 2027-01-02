@@ -66,13 +66,12 @@ public:
     base::Rect windowRect(int thickness) const;
     int edgeGap() const;
     int windowAcross(int thickness) const;
-    // The middle of the container, measured from the edge of the screen, and where the
-    // container begins along the axis that runs inwards from that edge. The dock is held by
-    // its middle rather than by the side that touches the screen edge, so a container made
-    // thicker or thinner grows out of the icons and back into them instead of the whole
-    // dock sliding away from the edge and coming back.
-    double panelCentre() const;
-    double panelNearEdge(int thickness) const;
+    // Where the container begins along the axis that runs inwards from the edge of the screen:
+    // its edge sits on the gap the placement control names, so the number a person sets is the
+    // space between the dock and the edge whatever the container's thickness, and the smallest
+    // number puts the glass on the edge. A container made thicker or thinner grows away from
+    // the edge and back towards it, and its icons stay in the middle of it.
+    double panelNearEdge() const;
     // The same place, in the window's own coordinates along the axis that runs from the
     // edge of the screen inwards: the y of a bottom dock's container, the x of a side one.
     int panelAcrossStart(int thickness) const;
