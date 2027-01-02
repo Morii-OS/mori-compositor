@@ -5,12 +5,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 
 #include <linux/input-event-codes.h>
 
 #include <gtest/gtest.h>
 
+#include "base/file.h"
+#include "base/paths.h"
 #include "compositor/compositor.h"
 #include "compositor/output_scale.h"
 #include "compositor/surface.h"
@@ -2128,6 +2131,52 @@ TEST_F(ShellComponentsTest, TheContainerSitsWhereThePlacementSliderPutsIt)
         frame();
         EXPECT_EQ(kOutput.bottom(), dock->primaryGeometry().bottom()) << background;
     }
+}
+
+// The launcher button is the dock's one icon that belongs to no application, which is why the
+// shell drew it from a file of its own whatever a person's icon theme said. A theme that brands
+// that button - an icon theme with its own launchpad art - could only reach it by overwriting a
+// file the compositor owns, and the next compositor upgrade put the shell's drawing back.
+TEST_F(ShellComponentsTest, TheLauncherButtonTakesTheThemeThatBrandsIt)
+{
+    const std::string icons = base::paths::dataHome() + "/icons";
+    std::filesystem::create_directories(icons);
+    base::file::TemporaryDirectory theme(icons, "mori-branded-");
+    ASSERT_TRUE(theme.isValid());
+    ASSERT_TRUE(base::file::writeAtomically(theme.path() + "/index.theme",
+                                           "[Icon Theme]\nDirectories=apps\n[apps]\nSize=54\n"
+                                           "Context=Applications\n"));
+    ASSERT_TRUE(base::file::writeAtomically(theme.path() + "/apps/launchpad.svg",
+                                           R"(<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54">)"
+                                           R"(<rect width="54" height="54"/></svg>)"));
+
+    auto *dock = openDock("[Dock]\nPinned=files, terminal\n");
+    shell::DockIcon *launcher = dock->applicationIcon(shell::DockModel::kLaunchpadId);
+    ASSERT_NE(nullptr, launcher);
+
+    const ui::Theme original = ui::Theme::current();
+    ui::Theme silent = original;
+    silent.iconTheme = "mori-test-no-launchpad";
+    ui::Theme::setCurrent(silent);
+    shell->iconThemeChanged();
+    // A theme with nothing to say for itself leaves the shell's own drawing in place. The
+    // button is never left holding a name the theme cannot answer, which is what a blank
+    // launcher at the end of a row would be.
+    EXPECT_NE(launcher->iconName().find("launchpad.svg"), std::string::npos);
+
+    ui::Theme branded = original;
+    branded.iconTheme = std::filesystem::path(theme.path()).filename().string();
+    ui::Theme::setCurrent(branded);
+    shell->iconThemeChanged();
+    // The name rather than the file is handed over, so the button keeps following the theme
+    // as its sizes and scales do.
+    EXPECT_EQ("launchpad", launcher->iconName());
+
+    ui::Theme::setCurrent(silent);
+    shell->iconThemeChanged();
+    EXPECT_NE(launcher->iconName().find("launchpad.svg"), std::string::npos);
+
+    ui::Theme::setCurrent(original);
 }
 
 // Both numbers come from the stored file, so the shell that starts after a restart - or

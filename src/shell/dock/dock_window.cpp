@@ -363,6 +363,9 @@ DockWindow::DockWindow(Shell *shell, std::unique_ptr<Dock> dock)
         resize(false);
         updateGlass();
     }));
+    // The launcher button is the dock's one icon chosen by asking the theme, so it is
+    // the dock's one icon a theme switch has to re-ask for.
+    m_subscriptions.push_back(m_shell->iconThemeChanged.connect([this] { updateLaunchpadIcon(); }));
     m_subscriptions.push_back(settings.minimizedAreaChanged.connect([this] {
         m_sentTargets.clear();
         updateMinimizeTargets();

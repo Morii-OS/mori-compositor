@@ -165,6 +165,9 @@ private:
     void updateInputRegion();
     void updateStrut();
     void updateGlass();
+    // The launcher button's art, chosen again from the icon theme: the theme's when it
+    // has a launchpad icon, the shell's own drawing when it has nothing to say.
+    void updateLaunchpadIcon();
     void updateMinimizeTargets();
     void handOffLanded();
     double pixelRatio() const;
