@@ -139,6 +139,10 @@ public:
     base::Signal<> outputsChanged;
     // The active look's component styles changed (shell_style.h).
     base::Signal<> styleChanged;
+    // The icon theme the shell reads changed. A face that draws a theme icon repaints
+    // itself; a component that chose between the theme and a file of its own has to
+    // choose again, which is what this is for.
+    base::Signal<> iconThemeChanged;
     base::Rect workArea(const Output &output) const;
 
     Applications &applications();

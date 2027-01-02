@@ -40,25 +40,23 @@ struct DockMetrics {
         return metrics.iconSize + metrics.dotSize + 2 * kMinimumBackgroundPadding;
     }
 
-    // The line the container is held by, measured from the edge of the screen. The shell
-    // places the container around it, so a container made thicker or thinner grows out of
-    // the icons and back into them instead of sliding the whole dock along the ground it
-    // stands on, and the only thing that stops it growing towards the edge is the edge.
+    // The line the container is held by, measured from the edge of the screen: the container's
+    // own edge sits exactly on the gap the placement control names. A container made thicker or
+    // thinner therefore grows away from the edge and back towards it, and never slides along the
+    // ground it stands on, and the number a person sets is the number of pixels between the dock
+    // and the edge at every thickness - placement at its minimum puts the dock on the edge.
     //
-    // The line belongs to the dock as it has always been drawn, which is why an upgrade
-    // moves no pixel: at the container the base icons draw for themselves the middle is
-    // exactly where the container has always been, gap and all. It deliberately does *not*
-    // follow the icon size. Held by the icons' own dock, the middle would climb as the
-    // icons grew, and a person raising the icons - who asked for bigger icons and nothing
-    // else - would find the container, its corners and the band of screen it reserves
-    // dragged up the display with them. What it costs is the distance between the line and
-    // the middle of the dock an icon size draws for itself: a dock whose own container is
-    // thicker than the base is pulled towards the edge by at most the edge gap, because the
-    // edge is where that pull ends, and one whose own container is thinner is lifted by half
-    // the difference so that the glass closes around a row that stays where it was put.
-    static double containerCentreFromEdge(int edgeSpacing)
+    // Held by a middle taken from the container the base icons once drew, a thinner dock floated
+    // away from the edge instead of closing on it: with the slider at 0 and a container of 59 that
+    // middle sat 43 px from the edge, which left the container's own edge 13.5 px out and the glass
+    // drawn inside it 17 px out - the latter being the gap a person counts when they say the dock
+    // does not reach the bottom of the screen. A dock whose own container was thicker
+    // than that baseline was pulled onto the edge and lost the gap entirely. Both are what this
+    // number used to be. An upgrade of the dock nobody resized moves no pixel: at the container
+    // the base icons draw for themselves the edge lands on the same 86 px of glass it always did.
+    static int containerEdgeFromScreen(int edgeSpacing)
     {
-        return edgeSpacing + kBaseBackgroundSize / 2.0;
+        return std::max(0, edgeSpacing);
     }
 
     // The background's stored range: DockSettings refuses anything outside it, so a
@@ -143,67 +141,60 @@ struct DockMetrics {
 
         const int tight = minimumBackgroundSize(iconSize);
         // The dock the icons draw for themselves, which is what a machine that never chose
-        // a background has always had, and what every number below is measured from.
+        // a background has always had. Below it the dot's gap starts giving way; above it the
+        // container only grows. The ends keep their own rule either way, so which side of the
+        // icons' own dock a number falls on still has to be known here.
         const int own = metrics.thickness();
         const int baseLength = metrics.lengthPadding;
         const int baseGround = metrics.edgePadding + metrics.outerPadding;
         const int wanted = std::max(tight, std::max(1, backgroundSize));
 
-        if (wanted < own) {
-            // Thinner than the icons' own dock. What comes back off it is the dot's gap
-            // first and then the ground at either side of the row, in the proportion the
-            // shipped dock keeps it in. Proportion rather than equal halves, because equal
-            // halves would take the last pixel off the desktop side long before the edge
-            // side had given anything up, and the dock would end up thicker on one side
-            // than the other at exactly the size where it is supposed to hug its icons.
-            const int missing = own - wanted;
-            const int gap = std::min(missing, metrics.dotGap);
-            metrics.dotGap -= gap;
-            const int ground = missing - gap;
-            const int edgeGround = metrics.edgePadding - kMinimumBackgroundPadding;
-            const int outerGround = metrics.outerPadding - kMinimumBackgroundPadding;
-            const int totalGround = edgeGround + outerGround;
-            int fromEdge = totalGround > 0
-                    ? int(std::floor(double(ground) * double(edgeGround) / double(totalGround) + 0.5))
-                    : ground;
-            fromEdge = std::clamp(fromEdge, 0, std::min(ground, edgeGround));
-            metrics.edgePadding -= fromEdge;
-            metrics.outerPadding -= std::min(ground - fromEdge, outerGround);
-            // The ends follow the ground rather than the container, which is what makes a
-            // dock at its floor touch its icons left and right as well as top and bottom.
-            // At the container the icons draw for themselves this is the padding they have
-            // always had, so the two halves of this function meet without a step.
-            const int free = std::max(0, wanted - (metrics.iconSize + metrics.dotSize + metrics.dotGap));
-            metrics.lengthPadding = std::max(
-                    kMinimumBackgroundPadding,
-                    int(std::floor(double(baseLength) * double(free) / double(std::max(1, baseGround)) + 0.5)));
-            return metrics;
-        }
-
-        // The row that has to fit: the icons, the gap under them, and the dots.
-        const int rowExtent = metrics.iconSize + metrics.dotGap + metrics.dotSize;
-        const int free = std::max(2 * kMinimumBackgroundPadding, wanted - rowExtent);
-        // The padding the icons drew on their own, and what this container has to hold.
-        // The difference between the two goes equally to both sides, and a container
-        // thinner than the icons' own dock gives it up equally from both sides too.
+        // The ground the container keeps around its icons, measured to the icons themselves:
+        // the space under them holds their running dots as well as the glass. It is shared out
+        // in equal halves, at every thickness but the one the icons drew for themselves,
+        // because that is what a dock is - the icons in the middle of the bar. A container that
+        // spent its extra room on one side, or that took its thinning off one side, slid the
+        // row inside its own glass as the number moved: at the proportions the shipped dock
+        // keeps, a container of 59 around icons of 47 stood 5 px from one edge and 7 from the
+        // other, and 78 tall stood 8 from one and 16 from the other. Even halves mean the icons
+        // hold their place inside the glass at every number the control can name.
         //
-        // That is what keeps the icons still. The dock is anchored at the screen's edge,
-        // so a container that spent its extra room on one side would slide the icon row
-        // along the bar as the number moved: at one fifth to the dot side, eight
-        // twentieths of every step went to the desktop side and the icons ended up
-        // hugging the screen edge however thick the dock was made. Shared out evenly,
-        // the container grows about the row and the row keeps the place it had inside it -
-        // the same number of pixels of ground at either side, at every value the slider
-        // can name. At the size the icons draw for themselves the difference is nil, so
-        // a dock nobody has moved is drawn pixel for pixel as it was.
-        const int extra = free - (metrics.edgePadding + metrics.outerPadding);
-        const int toEdge = int(std::floor(double(extra) / 2.0 + 0.5));
-        const int edge = std::max(kMinimumBackgroundPadding, metrics.edgePadding + toEdge);
-        const int outer = std::max(kMinimumBackgroundPadding, free - edge);
-        metrics.edgePadding = edge;
-        metrics.outerPadding = outer;
-        metrics.lengthPadding = std::max(
-                1, int(std::floor(kBaseLengthPadding * double(wanted) / double(kBaseBackgroundSize) + 0.5)));
+        // One size cannot be even: below the container the dot needs, the under side has to keep
+        // the dot and its pixel of glass however little the desktop side is left with. That is
+        // the floor of the control, where a person is asking for a dock that hugs its icons, and
+        // it is where the dot's gap goes first - a dot against an icon is still a dot.
+        const int room = wanted - metrics.iconSize;
+        // The two sides the icons' own dock drew, which is what a container nobody resized
+        // has to keep: an upgrade moves no pixel, not even one. Every other number shares the
+        // room in halves, and where the room is an odd number of pixels the last one goes to
+        // the side the shipped dock already had more of.
+        const int legacyUnder = metrics.edgePadding + metrics.dotSize + metrics.dotGap;
+        const int legacyOver = metrics.outerPadding;
+        int under = wanted == own ? legacyUnder : room / 2;
+        if (wanted != own && room % 2 && legacyUnder > legacyOver)
+            ++under;
+        const int dotRoom = metrics.dotSize + kMinimumBackgroundPadding;
+        if (under < dotRoom)
+            under = dotRoom;
+        // The gap gives itself up before the glass does, so a tight dock pulls its dot up to its
+        // icon rather than pushing the icons away from the edge they sit above.
+        const int gap = std::min(metrics.dotGap, std::max(0, under - dotRoom));
+        metrics.dotGap = gap;
+        metrics.edgePadding = std::max(kMinimumBackgroundPadding, under - metrics.dotSize - gap);
+        metrics.outerPadding = std::max(kMinimumBackgroundPadding, room - under);
+
+        // The ends. Below the icons' own dock they follow the ground, which is what makes a dock
+        // at its floor touch its icons left and right as well as top and bottom; above it they
+        // follow the container, which is what a person raising the background expects to see. At
+        // the container the icons draw for themselves both rules give the padding the icons have
+        // always had, so the two meet without a step at that number.
+        const int free = std::max(0, wanted - (metrics.iconSize + metrics.dotSize + metrics.dotGap));
+        metrics.lengthPadding = wanted < own
+                ? std::max(kMinimumBackgroundPadding,
+                           int(std::floor(double(baseLength) * double(free) /
+                                           double(std::max(1, baseGround)) + 0.5)))
+                : std::max(1, int(std::floor(kBaseLengthPadding * double(wanted) /
+                                             double(kBaseBackgroundSize) + 0.5)));
         return metrics;
     }
 

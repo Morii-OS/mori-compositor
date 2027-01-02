@@ -340,15 +340,17 @@ TEST_F(ShellStyleComponentsTest, TheDockLoadsItsSavedEdgeDuringTheLoginDisplayRe
     frame();
 
     ASSERT_NE(nullptr, dock->window()->wmWindow());
-    // The container is held by its middle, which sits 43 logical pixels from the edge -
-    // the middle of the dock the base icons draw for themselves, gap included. A
-    // container thinner than that therefore stands off the edge rather than lying on it:
-    // 65 across here, from 11 to 76, inside a window wide enough for its shadow. What
-    // the desktop gives up is the container's outer edge, not the window's.
-    EXPECT_EQ(base::Rect(0, 32, 78, 736), dock->window()->wmWindow()->bounds());
-    EXPECT_EQ(base::Rect(77, 32, 1289, 736), manager.workAreaForOutput(screen));
+    // The docked style has one content: the dock lies on the edge of the screen. The docked
+    // left dock below is 65 across, so it runs from 0 to 65 and the desktop starts after it.
+    // It used to be held by a middle 43 logical pixels from the edge, the middle of the dock
+    // the base icons draw for themselves, which left a dock thinner than that standing 11
+    // pixels off the edge it was docked to - floating with a gap of screen showing under it,
+    // and giving the desktop that gap as well as itself. The window is the wider number: it
+    // holds the container, its shadow, and the ground a floating dock keeps.
+    EXPECT_EQ(base::Rect(0, 32, 67, 736), dock->window()->wmWindow()->bounds());
+    EXPECT_EQ(base::Rect(66, 32, 1300, 736), manager.workAreaForOutput(screen));
     const base::Rect plate = dock->primaryGeometry();
-    EXPECT_EQ(11, plate.x());
+    EXPECT_EQ(0, plate.x());
     EXPECT_EQ(65, plate.width());
     EXPECT_NEAR(400, plate.y() + plate.height() / 2.0, 0.5);
 }

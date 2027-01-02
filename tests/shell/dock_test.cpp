@@ -1085,46 +1085,49 @@ TEST(DockMetricsTest, TheThinnestDockHugsItsIconsOnEverySide)
     }
 }
 
-// The dock is held by its middle, and the middle it is held by is the one the shipped dock
-// already had: at the container the base icons draw for themselves, the anchor is exactly
-// where the container has always been, gap and all, so an upgrade that changes no setting
-// moves no pixel. Everything else follows from the same number - the shell places the
-// container around it, so half of every step goes towards the edge of the screen and half
-// away, and only the edge itself stops it.
-//
-// The line does not depend on the icon size, which is the point of stating it apart from the
-// container. An anchor taken from the icons' own dock would climb as the icons grew, and the
-// container held at it - its corners, the band of screen it reserves, every window next to
-// that band - would climb with it. A person raising the icons asked for bigger icons, not for
-// a dock that moved.
-TEST(DockMetricsTest, TheDockIsHeldByItsOwnMiddle)
+// The gap the placement control names is the gap the glass keeps: the container's own edge lies
+// on it, whatever the container's thickness. It used to be held by a middle taken from the
+// container the base icons once drew, so a dock thinner than that baseline floated away from the
+// edge of the screen instead of closing on it - 13 px above the bottom edge with the slider at
+// its minimum - and a dock thicker than it was pulled onto the edge and lost the gap it had been
+// given. At the container the base icons draw for themselves the two rules put the glass in the
+// same place, so a dock nobody has resized moves no pixel.
+TEST(DockMetricsTest, TheContainerSitsOnTheGapItNames)
 {
-    const int base = shell::DockMetrics::defaultBackgroundSize(shell::DockMetrics::kBaseIconSize);
-    ASSERT_EQ(shell::DockMetrics::kBaseBackgroundSize, base);
-
     for (int edgeSpacing = shell::DockSettings::kSmallestEdgeSpacing;
          edgeSpacing <= shell::DockSettings::kLargestEdgeSpacing; ++edgeSpacing) {
-        const double middle = shell::DockMetrics::containerCentreFromEdge(edgeSpacing);
-        // The old place of the shipped dock: the gap, then half of it.
-        EXPECT_DOUBLE_EQ(edgeSpacing + base / 2.0, middle) << "gap " << edgeSpacing;
-        // A whole number of pixels at an even container, so anchoring by the middle cannot
-        // land the container half a pixel off.
-        EXPECT_DOUBLE_EQ(0.0, std::fmod(middle, 0.5)) << "gap " << edgeSpacing;
+        EXPECT_EQ(edgeSpacing, shell::DockMetrics::containerEdgeFromScreen(edgeSpacing))
+                << "gap " << edgeSpacing;
+    }
+    // Never outside the screen, whatever a hand-edited file says.
+    EXPECT_EQ(0, shell::DockMetrics::containerEdgeFromScreen(-8));
+}
 
-        // The ground the shell leaves between the container and the edge of the screen is
-        // whatever holds the middle, and nothing takes it below the screen.
-        const auto ground = [middle](int thickness) {
-            return std::max(0.0, middle - thickness / 2.0);
-        };
-        // At the dock as it has always been drawn that ground is the gap it has always kept.
-        EXPECT_DOUBLE_EQ(double(edgeSpacing), ground(base));
-        // A thicker container spends half of what it asks for on the edge side, until the
-        // edge takes the rest back.
-        EXPECT_DOUBLE_EQ(double(edgeSpacing) + base / 4.0, ground(base / 2));
-        EXPECT_DOUBLE_EQ(0.0, ground(shell::DockMetrics::kLargestBackgroundSize)) << "gap " << edgeSpacing;
-        // And a thinner one closes up around its icons where they are rather than sliding the
-        // row down towards the edge it used to sit against.
-        EXPECT_DOUBLE_EQ(middle - 20.0, ground(40));
+// The icons are in the middle of their glass. At every background the control can name, at every
+// icon size it can name: the pixels between an icon and the edge of the screen equal the pixels
+// between that icon and the desktop, give or take the pixel a room of an odd number of pixels
+// cannot share. Only a container too thin to hold the running dot under its icons as well cannot
+// be even, which is the last few sizes at the floor and nowhere else.
+TEST(DockMetricsTest, TheIconsStayInTheMiddleOfTheirGlass)
+{
+    for (int iconSize = shell::DockMetrics::kSmallestIconSize;
+         iconSize <= shell::DockMetrics::kLargestIconSize; ++iconSize) {
+        for (int background = shell::DockMetrics::kSmallestBackgroundSize;
+             background <= shell::DockMetrics::kLargestBackgroundSize; ++background) {
+            const shell::DockMetrics metrics = shell::DockMetrics::forSizes(
+                    iconSize, background, shell::DockMetrics::kInheritedIconSpacing);
+            const int drawn = std::max(background, shell::DockMetrics::minimumBackgroundSize(iconSize));
+            // The container is the number it was given rather than a number near it.
+            EXPECT_EQ(drawn, metrics.thickness()) << "icon " << iconSize << " background " << background;
+            const int under = metrics.edgePadding + metrics.dotSize + metrics.dotGap;
+            const int room = drawn - metrics.iconSize;
+            if (room >= 2 * (metrics.dotSize + shell::DockMetrics::kMinimumBackgroundPadding))
+                EXPECT_LE(std::abs(under - (room - under)), 1)
+                        << "icon " << iconSize << " background " << background;
+            else
+                EXPECT_GE(under, metrics.dotSize + shell::DockMetrics::kMinimumBackgroundPadding)
+                        << "icon " << iconSize << " background " << background;
+        }
     }
 }
 

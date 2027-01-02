@@ -17,12 +17,33 @@
 #include "shell/dock/dock_presentation.h"
 #include "shell/shell_data.h"
 #include "shell/shell_window.h"
+#include "ui/icon.h"
 #include "wm/window.h"
 #include "wm/window_manager.h"
 
 namespace cutefish::shell {
 
 namespace {
+
+// The launcher button is the one icon on the dock that the shell draws out of its
+// own files rather than out of the icon theme, because it belongs to the shell and
+// not to an application. A theme that brands it therefore had to overwrite a file
+// the compositor owns, which a later compositor upgrade quietly put back. Asking
+// the theme first and falling to the shipped drawing is the same picture on a
+// machine that has no opinion and the theme's picture on a machine that does.
+//
+// The name is the one icon themes already use for this button; the lookup is at the
+// resting icon size because that is the size the themed face draws at rest, and it
+// is the answer rather than the file that is handed over so the icon follows the
+// theme when the theme changes.
+void setLaunchpadIcon(DockIcon *icon, int size, double scale)
+{
+    if (!ui::themeIconPath("launchpad", size, scale).empty()) {
+        icon->setIcon("launchpad", false);
+        return;
+    }
+    icon->setIcon(shellDataFile("launchpad.svg"), true);
+}
 
 base::Rect fitToWindow(const base::Rect &slot, const base::Rect &window)
 {
@@ -58,7 +79,7 @@ void DockWindow::rebuild()
         }
         icon->setDraggable(!item.fixed);
         if (item.id == DockModel::kLaunchpadId)
-            icon->setIcon(shellDataFile("launchpad.svg"), true);
+            setLaunchpadIcon(icon, m_metrics.iconSize, pixelRatio());
         else if (item.missing)
             icon->setIcon(shellDataFile("application-missing.svg"));
         else
@@ -108,6 +129,12 @@ void DockWindow::rebuild()
     m_trash->setIcon(m_dock->trash().isEmpty() ? "user-trash-empty" : "user-trash-full");
     prepareMagnification();
     layoutItems();
+}
+
+void DockWindow::updateLaunchpadIcon()
+{
+    if (DockIcon *icon = applicationIcon(DockModel::kLaunchpadId))
+        setLaunchpadIcon(icon, m_metrics.iconSize, pixelRatio());
 }
 
 void DockWindow::updateMetrics(bool animate)
@@ -249,9 +276,9 @@ void DockWindow::layoutItems()
     const int panelStart = int(std::floor(m_start + 0.5));
     const int panelEnd = int(std::floor(m_start + m_length + 0.5));
     const int gap = edgeGap();
-    // The container's place across the window. It is held by its middle rather than by the
-    // side that touches the screen edge, so half of every change to its thickness goes
-    // towards that edge and half away from it and the icons stay where they were.
+    // The container's place across the window: its edge on the gap the placement control names,
+    // so a dock stands where the slider puts it whatever its thickness, and the icons stay in
+    // the middle of the glass it is drawn around.
     const int panelAcross = panelAcrossStart(int(drawnThickness));
     const base::Rect panel = bottom
             ? base::Rect(panelStart, panelAcross, panelEnd - panelStart, int(drawnThickness))

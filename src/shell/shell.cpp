@@ -95,7 +95,14 @@ private:
         theme.fontFamily = m_fontFamily;
         theme.fontPointSize = m_fontPointSize > 0 ? m_fontPointSize : 9;
         theme.continuousCorners = ui::Theme::current().continuousCorners;
+        const std::string previousIconTheme = ui::Theme::current().iconTheme;
         ui::Theme::setCurrent(theme);
+        // The faces that draw a theme icon follow the current theme when they paint. A
+        // component that asked the theme a question and stored the answer - the dock's
+        // launcher button, which is drawn from the theme when it has the art and from the
+        // shell's own file when it does not - has to ask again.
+        if (theme.iconTheme != previousIconTheme)
+            m_shell->iconThemeChanged();
         // After the toolkit theme, so the components restyle in its colours.
         const ShellStyle style = m_theme ? m_theme->look().style : ShellStyle {};
         if (style != shellStyle()) {
