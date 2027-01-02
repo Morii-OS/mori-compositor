@@ -47,8 +47,10 @@ struct DockMetrics {
     // and the edge at every thickness - placement at its minimum puts the dock on the edge.
     //
     // Held by a middle taken from the container the base icons once drew, a thinner dock floated
-    // away from the edge instead of closing on it: at a container of 59 the glass stood 13 px off
-    // the bottom of the screen with the slider at 0, and a dock whose own container was thicker
+    // away from the edge instead of closing on it: with the slider at 0 and a container of 59 that
+    // middle sat 43 px from the edge, which left the container's own edge 13.5 px out and the glass
+    // drawn inside it 17 px out - the latter being the gap a person counts when they say the dock
+    // does not reach the bottom of the screen. A dock whose own container was thicker
     // than that baseline was pulled onto the edge and lost the gap entirely. Both are what this
     // number used to be. An upgrade of the dock nobody resized moves no pixel: at the container
     // the base icons draw for themselves the edge lands on the same 86 px of glass it always did.
